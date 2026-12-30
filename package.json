@@ -1,0 +1,22 @@
+{
+  "name": "city-drive-3d",
+  "private": true,
+  "version": "1.0.0",
+  "description": "CITY DRIVE 3D — OpenStreetMap + Cesium ile gerçek şehirlerde 3D açık dünya araba oyunu",
+  "type": "module",
+  "scripts": {
+    "postinstall": "bun scripts/copy-cesium.mjs",
+    "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "cesium": "^1.148.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.9.0",
+    "vite": "^7.1.0"
+  }
+}

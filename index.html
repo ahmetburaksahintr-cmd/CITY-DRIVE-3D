@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CITY DRIVE 3D — Gerçek Şehirlerde Sürüş</title>
+    <script>
+      window.CESIUM_BASE_URL = '/cesium/';
+    </script>
+  </head>
+  <body>
+    <div id="cesium"></div>
+
+    <div id="start" class="overlay">
+      <div class="panel start-panel">
+        <header>
+          <div class="brand">CITY DRIVE <span>3D</span></div>
+          <p class="tagline">OpenStreetMap + Cesium ile gerçek şehirlerde 3D açık dünya sürüşü</p>
+        </header>
+
+        <section>
+          <h2>1 · Nerede sürmek istersin?</h2>
+          <div class="search-row">
+            <input
+              id="loc-input"
+              type="text"
+              placeholder="Şehir, mahalle, cadde veya adres ara… (örn. Bağdat Caddesi, İstanbul)"
+              autocomplete="off"
+            />
+            <button id="loc-search" class="btn">Ara</button>
+            <button id="geo-btn" class="btn ghost" title="Kendi konumum">Konumum</button>
+          </div>
+          <div id="loc-results" class="results"></div>
+          <div id="loc-presets" class="presets"></div>
+          <div class="selected-loc">Seçili konum: <strong id="loc-selected">İstanbul</strong></div>
+        </section>
+
+        <section>
+          <h2>2 · Arabanı seç</h2>
+          <div id="car-list" class="car-list"></div>
+        </section>
+
+        <section>
+          <h2>3 · Grafik kalitesi</h2>
+          <div id="quality-start" class="quality-list"></div>
+          <p class="hint">Düşük ayar eski bilgisayarlarda akıcı çalışır. Yüksek ayar gölge ve daha fazla bina gösterir.</p>
+        </section>
+
+        <button id="start-btn" class="btn primary big">Sürüşe Başla</button>
+        <p class="hint center">Harita ve bina verisi: © OpenStreetMap katkıcıları · 3D araç modelleri: Bob</p>
+      </div>
+    </div>
+
+    <div id="hud" class="hidden">
+      <div class="hud-top-left">
+        <div id="hud-car" class="hud-car">—</div>
+        <div id="hud-place" class="hud-place">—</div>
+        <div id="hud-status" class="hud-status">—</div>
+      </div>
+      <div class="hud-top-right">
+        <button id="btn-cam" class="btn small ghost" title="V">Kamera · V</button>
+        <button id="btn-dist" class="btn small ghost" title="C">Mesafe · C</button>
+        <button id="btn-mode" class="btn small ghost" title="M">Vites · M</button>
+        <button id="btn-help" class="btn small ghost" title="H">Yardım · H</button>
+        <button id="btn-menu" class="btn small ghost" title="Esc">Menü · Esc</button>
+      </div>
+      <div class="hud-bottom-left">
+        <div class="speed-row"><span id="hud-speed">0</span><span class="unit">km/s</span></div>
+        <div class="gear-row">
+          <span id="hud-mode" class="pill">OTO</span>
+          <span class="gear-label">Vites</span>
+          <span id="hud-gear" class="gear">1</span>
+        </div>
+        <div class="rpm-row">
+          <div class="rpm-bar"><div id="hud-rpm-fill"></div></div>
+          <span id="hud-rpm">0 dev/dk</span>
+        </div>
+      </div>
+      <div class="hud-bottom-right">
+        <span id="hud-fps">— FPS</span>
+        <span>W/S gaz-fren · A/D direksiyon · E/Q vites · Boşluk el freni · R sıfırla</span>
+      </div>
+      <div id="toast" class="toast"><span class="spinner"></span><span id="toast-text"></span></div>
+    </div>
+
+    <div id="help" class="overlay hidden">
+      <div class="panel help-panel">
+        <h2>Kontroller</h2>
+        <table class="keys">
+          <tr><td>W / S</td><td>Gaz / Fren (durunca S geri vites)</td></tr>
+          <tr><td>A / D</td><td>Direksiyon (sol / sağ)</td></tr>
+          <tr><td>E / Q</td><td>Vites yükselt / düşür (manuel modda)</td></tr>
+          <tr><td>M</td><td>Otomatik ↔ Manuel vites</td></tr>
+          <tr><td>Boşluk</td><td>El freni (drift)</td></tr>
+          <tr><td>V</td><td>Kamera modu: Takip → Kaput → Tur</td></tr>
+          <tr><td>C</td><td>Kamera mesafesi: Yakın → Normal → Uzak</td></tr>
+          <tr><td>R</td><td>Aracı en yakın yola geri koy</td></tr>
+          <tr><td>H</td><td>Bu yardım paneli</td></tr>
+          <tr><td>Esc</td><td>Menü (araç, grafik, yeni konum)</td></tr>
+        </table>
+        <h3>Kontrolcü (PlayStation / Xbox)</h3>
+        <table class="keys">
+          <tr><td>Sol çubuk</td><td>Direksiyon</td></tr>
+          <tr><td>RT / LT</td><td>Gaz / Fren</td></tr>
+          <tr><td>RB / LB</td><td>Vites yükselt / düşür</td></tr>
+          <tr><td>A / Cross</td><td>El freni</td></tr>
+          <tr><td>Y / Üçgen</td><td>Otomatik ↔ Manuel</td></tr>
+          <tr><td>X / Kare</td><td>Kamera modu</td></tr>
+          <tr><td>B / Daire</td><td>Kamera mesafesi</td></tr>
+          <tr><td>Back / Share</td><td>Aracı yola geri koy</td></tr>
+          <tr><td>Start / Options</td><td>Menü</td></tr>
+        </table>
+        <button id="help-close" class="btn primary">Tamam (H)</button>
+      </div>
+    </div>
+
+    <div id="menu" class="overlay hidden">
+      <div class="panel menu-panel">
+        <h2>Menü</h2>
+        <button id="resume-btn" class="btn primary big">Devam Et</button>
+        <section>
+          <h3>Araç</h3>
+          <div id="menu-car-list" class="car-list"></div>
+        </section>
+        <section>
+          <h3>Grafik kalitesi</h3>
+          <div id="menu-quality" class="quality-list"></div>
+        </section>
+        <button id="newloc-btn" class="btn ghost">Ana Menü / Yeni Konum</button>
+      </div>
+    </div>
+
+    <div id="fatal" class="overlay hidden">
+      <div class="panel">
+        <h2>Bir hata oluştu</h2>
+        <p id="fatal-text"></p>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
