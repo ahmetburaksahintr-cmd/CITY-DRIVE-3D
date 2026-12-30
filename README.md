@@ -6,7 +6,24 @@ Bir şehir, mahalle, cadde veya kendi adresini ara. Oyun o bölgenin OpenStreetM
 
 ## Sürümler
 
+- **v1.1.0** — Videodaki (İstanbul Yolları) turkuaz GT'den esinlenen yeni nesil araç modelleri: Bob ile loft tabanlı akıcı gövdeler, koyu cam kabin, 10 kollu jantlar, sarı/kırmızı kaliperler, LED farlar ve stop barları. Yeni araçlar: **Teal GT** (turkuaz), **Crimson GT** (kırmızı coupe, arka kanatlı), **Pearl SUV** (inci beyazı). Ayrıca güneş ışığı, araç gölgesi ve **Saat: Gündüz / Gün batımı** seçimi eklendi.
 - **v1.0.0** — İlk sürüm: Cesium + OpenStreetMap tabanlı 3D şehir, Overpass ile bina/yol akışı, 3 araç (Şehir Hatchesi, Spor Coupe, SUV 4x4), gerçekçi araç fiziği, otomatik/manuel vites, 3 kamera modu, Düşük/Orta/Yüksek grafik ayarı, klavye + kontrolcü desteği, adres arama ve konum seçimi.
+
+## Araçlar
+
+| Araç | Model dosyası | Kaynak |
+| --- | --- | --- |
+| Teal GT | `public/models/car_teal.glb` | `tools/bob/gt_teal.pipe` |
+| Crimson GT | `public/models/car_crimson.glb` | `tools/bob/gt_crimson.pipe` |
+| Pearl SUV | `public/models/car_pearl.glb` | `tools/bob/gt_pearl.pipe` |
+
+Modelleri yeniden üretmek için (Bob kurulu olmalı):
+
+```bash
+bob eval tools/bob/gt_teal.pipe --scene -q --out public/models/car_teal.glb
+bob eval tools/bob/gt_crimson.pipe --scene -q --out public/models/car_crimson.glb
+bob eval tools/bob/gt_pearl.pipe --scene -q --out public/models/car_pearl.glb
+```
 
 ## Kurulum ve çalıştırma
 
@@ -41,7 +58,7 @@ Kontrolcü: Sol çubuk direksiyon, RT/LT gaz/fren, RB/LB vites, A/Cross el freni
 - **CesiumJS** — 3D dünya, kamera, model ve primitif çizimi
 - **OpenStreetMap** — harita karoları; Overpass API ile bina ve yol verisi
 - **Nominatim** — adres/şehir arama
-- **Bob** — 3D araç modelleri (`tools/bob/*.pipe` → `public/models/*.glb`)
+- **Bob** — 3D araç modelleri (`tools/bob/gt_*.pipe` → `public/models/car_*.glb`)
 - **Vite + TypeScript**
 
 ## Notlar

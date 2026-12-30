@@ -13,9 +13,11 @@ function el<T extends HTMLElement>(id: string): T {
 }
 
 type Quality = 'low' | 'medium' | 'high';
+type TimeOfDay = 'day' | 'sunset';
 interface Settings {
   carId: string;
   quality: Quality;
+  time: TimeOfDay;
 }
 interface GameLocation {
   lon: number;
@@ -28,7 +30,7 @@ const QUALITY: Record<
   { label: string; radius: number; maxBuildings: number; resolution: number; fxaa: boolean; shadows: boolean; sse: number }
 > = {
   low: { label: 'Düşük', radius: 320, maxBuildings: 450, resolution: 0.65, fxaa: false, shadows: false, sse: 4 },
-  medium: { label: 'Orta', radius: 480, maxBuildings: 900, resolution: 0.85, fxaa: true, shadows: false, sse: 2 },
+  medium: { label: 'Orta', radius: 480, maxBuildings: 900, resolution: 0.85, fxaa: true, shadows: true, sse: 2 },
   high: { label: 'Yüksek', radius: 650, maxBuildings: 1500, resolution: 1.0, fxaa: true, shadows: true, sse: 1.5 },
 };
 
@@ -44,8 +46,9 @@ const PRESETS: GameLocation[] = [
   { label: 'Tokyo', lat: 35.6762, lon: 139.6503 },
 ];
 
-const CAM_DIST = [6.5, 10.5, 16.5];
-const CAM_HEIGHT = [2.7, 3.9, 5.8];
+const CAM_DIST = [6.2, 9.8, 15.5];
+const CAM_HEIGHT = [2.4, 3.6, 5.6];
+const TIME_NAMES: Record<TimeOfDay, string> = { day: 'Gündüz', sunset: 'Gün batımı' };
 const CAM_NAMES = ['Takip', 'Kaput', 'Tur'];
 const DIST_NAMES = ['Yakın', 'Normal', 'Uzak'];
 const STORAGE_KEY = 'citydrive3d.settings.v1';
@@ -54,9 +57,9 @@ const state = {
   viewer: null as Cesium.Viewer | null,
   city: null as CityManager | null,
   input: null as InputManager | null,
-  settings: { carId: 'hatch', quality: 'medium' } as Settings,
+  settings: { carId: 'teal', quality: 'medium', time: 'sunset' } as Settings,
   location: { ...PRESETS[0] } as GameLocation,
-  spec: getCar('hatch'),
+  spec: getCar('teal'),
   car: null as CarState | null,
   carEntity: null as Cesium.Entity | null,
   running: false,
@@ -82,6 +85,7 @@ function loadSettings(): void {
     const s = JSON.parse(raw) as Partial<Settings>;
     if (s.carId && CARS.some((c) => c.id === s.carId)) state.settings.carId = s.carId;
     if (s.quality && s.quality in QUALITY) state.settings.quality = s.quality;
+    if (s.time && s.time in TIME_NAMES) state.settings.time = s.time;
   } catch {
     /* yoksay */
   }
@@ -162,6 +166,7 @@ function selectLocation(loc: GameLocation): void {
   state.location = { ...loc };
   updateSelectedLabel();
   renderPresets();
+  applyTime();
 }
 
 async function searchLocation(): Promise<void> {
@@ -292,6 +297,36 @@ function applyQuality(q: Quality, reload: boolean): void {
   }
   renderQualityLists();
   if (reload && state.running && state.car) void loadCity(state.car.lon, state.car.lat, false);
+}
+
+function renderTimeLists(): void {
+  for (const box of [el('time-start'), el('menu-time')]) {
+    box.innerHTML = '';
+    (Object.keys(TIME_NAMES) as TimeOfDay[]).forEach((t) => {
+      const b = document.createElement('button');
+      b.className = 'quality-btn' + (t === state.settings.time ? ' active' : '');
+      b.textContent = TIME_NAMES[t];
+      b.addEventListener('click', () => {
+        state.settings.time = t;
+        saveSettings();
+        renderTimeLists();
+        applyTime();
+      });
+      box.appendChild(b);
+    });
+  }
+}
+
+/** Güneşi seçili konumun yerel saatine göre ayarlar (gündüz ya da gün batımı). */
+function applyTime(): void {
+  const v = state.viewer;
+  if (!v) return;
+  const localHour = state.settings.time === 'sunset' ? 17.5 : 11.5;
+  const utcHour = (((localHour - state.location.lon / 15) % 24) + 24) % 24;
+  const ms = Date.UTC(2026, 5, 21) + Math.round(utcHour * 3600 * 1000);
+  v.clock.currentTime = Cesium.JulianDate.fromDate(new Date(ms));
+  v.clock.shouldAnimate = false;
+  v.scene.globe.enableLighting = true;
 }
 
 /* --------------------------------------------------------------- oyun akışı */
@@ -436,6 +471,7 @@ async function startGame(): Promise<void> {
   el('hud-car').textContent = state.spec.name;
   el('hud-place').textContent = loc.label;
   setStatus('OpenStreetMap verileri yükleniyor…');
+  applyTime();
 
   state.city?.clear();
   createCarEntity(state.spec);
@@ -640,10 +676,12 @@ function boot(): void {
   initViewer();
   renderCarLists();
   renderQualityLists();
+  renderTimeLists();
   renderPresets();
   updateSelectedLabel();
   bindEvents();
   applyQuality(state.settings.quality, false);
+  applyTime();
   (window as unknown as { __citydrive: typeof state }).__citydrive = state;
   requestAnimationFrame(loop);
 }
