@@ -27,7 +27,14 @@ html, body {
 #rain {
   position: fixed;
   inset: 0;
-  z-index: 15;
+  z-index: 17;
+  pointer-events: none;
+  display: none;
+}
+#cockpit {
+  position: fixed;
+  inset: 0;
+  z-index: 16;
   pointer-events: none;
   display: none;
 }
@@ -285,6 +292,10 @@ input[type="range"] {
 /* HUD */
 #hud { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
 #hud button { pointer-events: auto; }
+/* Kokpit açıkken hız/vites paneli ve ipucu satırı gizlenir (gösterge ekranı bunları zaten gösterir) */
+#hud.cockpit .hud-bottom-left,
+#hud.cockpit .hud-bottom-right { display: none; }
+#hud.cockpit .hud-top-left { background: rgba(10, 16, 24, 0.5); }
 
 .hud-top-left {
   position: absolute;

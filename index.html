@@ -67,7 +67,7 @@
 
         <button id="start-btn" class="btn primary big">Sürüşe Başla</button>
         <p class="hint center">
-          Harita © OpenStreetMap katkıcıları · Uydu görüntüsü © Esri, Maxar, Earthstar Geographics · 3D araç modelleri: Bob · v1.2.0
+          Harita © OpenStreetMap katkıcıları · Uydu görüntüsü © Esri, Maxar, Earthstar Geographics · 3D araç modelleri: Bob · v1.3.0
         </p>
       </div>
     </div>
@@ -102,7 +102,7 @@
       </div>
       <div class="hud-bottom-right">
         <span id="hud-fps">— FPS</span>
-        <span>W/S gaz-fren · A/D direksiyon · E/Q vites · Boşluk el freni · R sıfırla</span>
+        <span>W/S gaz-fren · A/D direksiyon · E/Q vites · Boşluk el freni · V kamera (kokpit) · R sıfırla</span>
       </div>
       <div id="toast" class="toast"><span class="spinner"></span><span id="toast-text"></span></div>
     </div>
@@ -116,7 +116,7 @@
           <tr><td>E / Q</td><td>Vites yükselt / düşür (manuel modda)</td></tr>
           <tr><td>M</td><td>Otomatik ↔ Manuel vites</td></tr>
           <tr><td>Boşluk</td><td>El freni (drift)</td></tr>
-          <tr><td>V</td><td>Kamera modu: Takip → Kaput → Tur</td></tr>
+          <tr><td>V</td><td>Kamera modu: Takip → Kokpit (iç görünüm) → Kaput → Tur</td></tr>
           <tr><td>C</td><td>Kamera mesafesi: Yakın → Normal → Uzak</td></tr>
           <tr><td>T</td><td>Saati değiştir (sabah, öğle, gece…)</td></tr>
           <tr><td>Y</td><td>Hava durumunu değiştir (yağmur, sis…)</td></tr>
@@ -129,6 +129,14 @@
           Klavyede A/D tuşuna kısa basmak artık küçük bir dönüş yapar. Uzun basınca direksiyon yavaşça tam kilide
           ulaşır. Dönüş yardımı varsayılan olarak açıktır; menüden kapatabilir veya ayarlayabilirsin. Yağmurda yol
           kaygandır, daha erken fren yap.
+        </p>
+        <h3>Kokpit kamerası (V tuşu)</h3>
+        <p class="hint">
+          Kokpitte direksiyon gerçek dönüş açısıyla döner; arkasında + ve − vites kulakçıkları vardır (vites
+          değişince parlar). Gösterge ekranında devir saati, vites, hız, devir kesici ışıkları ve uyarılar bulunur.
+          Ortadaki büyük ekran canlı haritayı, konumu, vitesi, hızı, devri, yönü ve yol tutuşunu gösterir. Yolcu
+          ekranında mesafe, süre, ortalama hız, en yüksek hız, G-metre, gaz/fren/direksiyon çubukları ve hava durumu
+          vardır.
         </p>
         <h3>Kontrolcü (PlayStation / Xbox)</h3>
         <table class="keys">

@@ -2,7 +2,7 @@
 
 OpenStreetMap + uydu görüntüsü + Cesium ile gerçek şehirlerde 3D açık dünya araba oyunu.
 
-- Sürüm: **v1.2.0**
+- Sürüm: **v1.3.0**
 - Depo: https://github.com/ahmetburaksahintr-cmd/CITY-DRIVE-3D
 
 ## Neler var?
@@ -19,6 +19,14 @@ OpenStreetMap + uydu görüntüsü + Cesium ile gerçek şehirlerde 3D açık d�
 - **Klavye kalibrasyonu**: A/D tuşuna kısa basmak artık küçük bir dönüş yapar. Direksiyon yumuşak artar, bırakınca hızlıca kendine toplar. Menüden 4 ayar yapılabilir: direksiyon hızı, kendine toplama, dönüş yardımı, hız hassasiyeti (varsayılana dönme düğmesi var).
 - Yağmurda yol tutunması %72'ye düşer: hızlanma yavaşlar, fren mesafesi ~%18 uzar, virajlarda araç kayar. Yağmur sonrası tutunma %86'dır.
 - Klavye ve kontrolcü (PlayStation / Xbox) desteği.
+
+### Kokpit (iç görünüm) — V tuşu
+- Sürücü gözü hizasından gerçek iç görünüm: torpido, deri dikişli ambiyans şeridi, havalandırma menfezleri, A sütunları, dikiz aynası.
+- **Direksiyon** gerçek dönüş açısıyla döner; arkasında **F1 vites kulakçıkları** (+ yukarı, − aşağı) vardır ve vites değişince parlar.
+- **Dijital gösterge ekranı**: devir saati yayı ve kırmızı bölge, büyük vites, hız, devir sayısı, 9 ışıklı vites değiştirme uyarısı, OTO/MAN, EL FRENİ / GERİ / KAYMA / ISLAK uyarıları.
+- **Ortadaki büyük ekran**: canlı OSM haritası (araç oku, kuzey pusulası, konum etiketi), vites, hız, devir çubuğu, yön (pusula + derece), yol tutuş yüzdesi, saat ve hava durumu.
+- **Yolcu ekranı**: mesafe, süre, ortalama hız, en yüksek hız, G-metre, gaz / fren / direksiyon çubukları, hava ve tutuş.
+- Orta konsolda P R N D / OTO-MAN vites şeridi, dörtlü flaşör ve motor düğmesi.
 
 ### Dünya (Cesium + OpenStreetMap + uydu)
 - Harita görünümü: **Uydu + Harita** (Esri World Imagery + sokak/bölge etiketleri), **Uydu**, **Sokak Haritası** (OSM).
@@ -43,7 +51,7 @@ OpenStreetMap + uydu görüntüsü + Cesium ile gerçek şehirlerde 3D açık d�
 | E / Q | Vites yükselt / düşür (manuel) |
 | M | Otomatik ↔ Manuel |
 | Boşluk | El freni |
-| V | Kamera: Takip → Kaput → Tur |
+| V | Kamera: Takip → Kokpit (iç görünüm) → Kaput → Tur |
 | C | Kamera mesafesi: Yakın → Normal → Uzak |
 | T | Saati değiştir |
 | Y | Hava durumunu değiştir |
@@ -88,6 +96,7 @@ bun tools/overpass_test.ts [lat] [lon] [yarıçap] # Overpass sorgusu ve gelen v
 - **v1.0.0** — İlk oyun: OSM binaları/yolları, 3 temel araç, fizik, kameralar, HUD, arama, kalite ayarları, klavye + kontrolcü.
 - **v1.1.0** — Bob ile çok malzemeli GLB araçlar (Teal GT, Crimson GT, Pearl SUV), gün ışığı/gün batımı.
 - **v1.2.0** — Klavye direksiyon kalibrasyonu ve dönüş yardımı, 27 araç + 16 renk + 5 gövde, araç/boya menüsü ve sürüşte araç değiştirme, uydu + OSM haritası, köprüler, duraklar, otoparklar, parklar, su, ağaçlar, bariyerler, 7 saat, 5 hava durumu, ıslak zemin fiziği, bloom.
+- **v1.3.0** — Kokpit kamerası: direksiyon, F1 vites kulakçıkları, dijital gösterge paneli, haritalı orta ekran, yolcu bilgi ekranı, G-metre ve yolculuk bilgileri.
 
 ## Veri kaynakları
 

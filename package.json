@@ -1,7 +1,7 @@
 {
   "name": "city-drive-3d",
   "private": true,
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "CITY DRIVE 3D — OpenStreetMap + Cesium ile gerçek şehirlerde 3D açık dünya araba oyunu",
   "type": "module",
   "scripts": {

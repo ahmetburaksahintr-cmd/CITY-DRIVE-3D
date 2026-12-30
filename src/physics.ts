@@ -37,6 +37,8 @@ export interface CarState {
   shiftTimer: number;
   stopTimer: number;
   auto: boolean;
+  /** El freni basılı mı (gösterge paneli uyarısı için). */
+  handbrake: boolean;
   steerAngle: number;
   steerSm: number;
   throttleSm: number;
@@ -47,6 +49,10 @@ export interface CarState {
   roll: number;
   pitch: number;
   speedKmh: number;
+  /** Gövde çerçevesinde yanal ivme (m/s², sağa pozitif) — G-metre için. */
+  accelLat: number;
+  /** Gövde çerçevesinde boylamsal ivme (m/s², ileri pozitif). */
+  accelLong: number;
 }
 
 const G = 9.81;
@@ -66,6 +72,7 @@ export function createCarState(lon: number, lat: number, heading: number, auto =
     shiftTimer: 0,
     stopTimer: 0,
     auto,
+    handbrake: false,
     steerAngle: 0,
     steerSm: 0,
     throttleSm: 0,
@@ -76,6 +83,8 @@ export function createCarState(lon: number, lat: number, heading: number, auto =
     roll: 0,
     pitch: 0,
     speedKmh: 0,
+    accelLat: 0,
+    accelLong: 0,
   };
 }
 
@@ -113,6 +122,7 @@ export function stepCar(
   shiftDown: boolean,
 ): void {
   const n = spec.gears.length;
+  s.handbrake = input.handbrake;
   const steerRate = clamp(input.steerRate ?? DEFAULT_CALIB.steerRate, 0.6, 8);
   const steerReturn = clamp(input.steerReturn ?? DEFAULT_CALIB.steerReturn, 0.6, 12);
   const assist = clamp(input.assist ?? DEFAULT_CALIB.assist, 0, 1);
@@ -326,6 +336,8 @@ export function stepCar(
   const pitchTarget = clamp(longAcc * 0.006, -0.06, 0.06);
   s.roll += (rollTarget - s.roll) * Math.min(1, dt * 6);
   s.pitch += (pitchTarget - s.pitch) * Math.min(1, dt * 6);
+  s.accelLat += (latAcc - s.accelLat) * Math.min(1, dt * 8);
+  s.accelLong += (longAcc - s.accelLong) * Math.min(1, dt * 8);
 
   s.slipFront = slipF;
   s.slipRear = slipR;

@@ -1,7 +1,7 @@
 import * as Cesium from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 import './styles.css';
-import { CARS, PAINTS, SHAPE_NAMES, getCar, getPaint, withPaint, type CarSpec } from './cars';
+import { CARS, PAINTS, SHAPE_NAMES, getCar, getPaint, withPaint, type CarSpec, type ShapeId } from './cars';
 import {
   createCarState,
   stepCar,
@@ -13,6 +13,7 @@ import {
 import { CityManager } from './city';
 import { InputManager, type DriveInput } from './input';
 import { WEATHERS, getWeather, RainOverlay, type WeatherId } from './weather';
+import { Cockpit } from './cockpit';
 
 function el<T extends HTMLElement>(id: string): T {
   const e = document.getElementById(id);
@@ -120,7 +121,10 @@ const PRESETS: GameLocation[] = [
 
 const CAM_DIST = [6.2, 9.8, 15.5];
 const CAM_HEIGHT = [2.4, 3.6, 5.6];
-const CAM_NAMES = ['Takip', 'Kaput', 'Tur'];
+const CAM_NAMES = ['Takip', 'Kokpit', 'Kaput', 'Tur'];
+/** Kokpit kamerasının sürücü gözü yüksekliği (m), gövde tipine göre. */
+const EYE_HEIGHT: Record<ShapeId, number> = { coupe: 1.04, muscle: 1.0, suv: 1.45, sedan: 1.12, hatch: 1.3 };
+const COCKPIT_MODE = 1;
 const DIST_NAMES = ['Yakın', 'Normal', 'Uzak'];
 const STORAGE_KEY = 'citydrive3d.settings.v2';
 
@@ -130,6 +134,11 @@ const state = {
   city: null as CityManager | null,
   input: null as InputManager | null,
   rain: null as RainOverlay | null,
+  cockpit: null as Cockpit | null,
+  trip: { dist: 0, top: 0, time: 0 },
+  prevShiftTimer: 0,
+  prevGear: 1,
+  shiftFlash: { dir: 0, t: -1e9 },
   settings: {
     carId: 'teal',
     quality: 'medium',
@@ -571,6 +580,7 @@ function initViewer(): void {
     state.viewer = viewer;
     state.city = new CityManager(viewer);
     state.rain = new RainOverlay();
+    state.cockpit = new Cockpit();
     state.input = new InputManager({
       onShiftUp: () => {
         state.pendingUp++;
@@ -581,7 +591,7 @@ function initViewer(): void {
       onToggleAuto: toggleAuto,
       onCameraMode: () => {
         if (!state.running) return;
-        state.camMode = (state.camMode + 1) % 3;
+        state.camMode = (state.camMode + 1) % CAM_NAMES.length;
         toast('Kamera: ' + CAM_NAMES[state.camMode]);
       },
       onCameraDist: () => {
@@ -819,6 +829,8 @@ function backToStart(): void {
     state.viewer.entities.remove(state.carEntity);
     state.carEntity = null;
   }
+  state.cockpit?.setVisible(false);
+  el('hud').classList.remove('cockpit');
   state.city?.clear();
   state.car = null;
   updateSelectedLabel();
@@ -842,6 +854,10 @@ async function startGame(): Promise<void> {
   state.pendingUp = 0;
   state.pendingDown = 0;
   state.lastT = 0;
+  state.trip = { dist: 0, top: 0, time: 0 };
+  state.prevShiftTimer = 0;
+  state.prevGear = state.car.gear;
+  state.shiftFlash = { dir: 0, t: -1e9 };
 
   el('start').classList.add('hidden');
   el('menu').classList.add('hidden');
@@ -940,8 +956,22 @@ function updateCamera(v: Cesium.Viewer, dt: number, car: CarState): void {
   const eastOf = (bearing: number, d: number) => Math.sin(bearing) * d;
   const northOf = (bearing: number, d: number) => Math.cos(bearing) * d;
 
-  if (state.camMode === 1) {
-    // Kaput / kokpit
+  if (state.camMode === COCKPIT_MODE) {
+    // Kokpit: sürücü gözü, ön camdan dışarı bakar. İç mekân katmanı ayrı canvas ile çizilir.
+    const h = car.heading;
+    const fwd = 0.18;
+    const left = -0.36;
+    const east = eastOf(h, fwd) + eastOf(h + Math.PI / 2, left);
+    const north = northOf(h, fwd) + northOf(h + Math.PI / 2, left);
+    v.camera.setView({
+      destination: Cesium.Cartesian3.fromDegrees(toLon(east), toLat(north), car.alt + EYE_HEIGHT[state.spec.shape]),
+      orientation: { heading: h, pitch: -0.05 - car.pitch * 0.5, roll: car.roll * 0.6 },
+    });
+    return;
+  }
+
+  if (state.camMode === 2) {
+    // Kaput
     v.camera.setView({
       destination: Cesium.Cartesian3.fromDegrees(
         toLon(eastOf(car.heading, 0.5)),
@@ -953,7 +983,7 @@ function updateCamera(v: Cesium.Viewer, dt: number, car: CarState): void {
     return;
   }
 
-  if (state.camMode === 2) {
+  if (state.camMode === 3) {
     // Tur
     state.orbit += dt * 0.35;
     const r = 15;
@@ -998,6 +1028,27 @@ function updateHUD(car: CarState, spec: CarSpec): void {
 
 /* --------------------------------------------------------------- oyun döngüsü */
 
+function cockpitData(now: number): import('./cockpit').CockpitData {
+  const car = state.car!;
+  const t = TIMES.find((x) => x.id === state.settings.time) ?? TIMES[2];
+  const w = getWeather(state.settings.weather);
+  const age = now - state.shiftFlash.t;
+  const flash = Math.max(0, 1 - age / 280);
+  return {
+    car,
+    spec: state.spec,
+    paint: getPaint(state.spec.paintId).hex,
+    place: state.location.label,
+    timeLabel: t.label,
+    hour: t.hour,
+    weatherLabel: w.label,
+    weatherGrip: w.grip,
+    trip: state.trip,
+    paddleUp: state.shiftFlash.dir > 0 ? flash : 0,
+    paddleDown: state.shiftFlash.dir < 0 ? flash : 0,
+  };
+}
+
 function makeCarInput(raw: DriveInput): CarInput {
   const w = getWeather(state.settings.weather);
   const c = state.settings.calib;
@@ -1033,6 +1084,12 @@ function loop(now: number): void {
     state.fpsTime = 0;
   }
 
+  // Kokpit katmanı: yalnızca kokpit kamerasında, oyun açıkken görünür
+  const cockpitOn = state.running && !state.paused && !state.helpOpen && state.camMode === COCKPIT_MODE;
+  el('hud').classList.toggle('cockpit', cockpitOn);
+  state.cockpit?.setVisible(cockpitOn);
+  if (cockpitOn && state.cockpit) state.cockpit.draw(cockpitData(now));
+
   if (!state.running || state.paused || state.helpOpen || !state.input) return;
 
   const spec = state.spec;
@@ -1045,6 +1102,16 @@ function loop(now: number): void {
   const steps = Math.max(1, Math.min(6, Math.ceil(dt / (1 / 120))));
   const h = dt / steps;
   for (let i = 0; i < steps; i++) stepCar(car, spec, inp, h, i === 0 && up, i === 0 && down);
+
+  // Yolculuk bilgisi ve vites kulakçığı parlaması
+  state.trip.dist += Math.abs(car.vLong) * dt;
+  state.trip.time += dt;
+  if (car.speedKmh > state.trip.top) state.trip.top = car.speedKmh;
+  if (car.shiftTimer > state.prevShiftTimer + 0.02 && car.gear !== state.prevGear) {
+    state.shiftFlash = { dir: car.gear > state.prevGear ? 1 : -1, t: now };
+  }
+  state.prevShiftTimer = car.shiftTimer;
+  state.prevGear = car.gear;
 
   const carto = Cesium.Cartographic.fromDegrees(car.lon, car.lat);
   const gh = v.scene.globe.getHeight(carto);
@@ -1071,7 +1138,7 @@ function bindEvents(): void {
   el('help-close').addEventListener('click', toggleHelp);
   el('btn-cam').addEventListener('click', () => {
     if (!state.running) return;
-    state.camMode = (state.camMode + 1) % 3;
+    state.camMode = (state.camMode + 1) % CAM_NAMES.length;
     toast('Kamera: ' + CAM_NAMES[state.camMode]);
   });
   el('btn-dist').addEventListener('click', () => {
