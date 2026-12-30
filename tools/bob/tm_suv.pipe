@@ -1,0 +1,93 @@
+# Pearl SUV — inci beyazı, yüksek performans SUV — ön +X, yukarı +Z, metre
+# --scene ile çok malzemeli GLB: public/models/car_pearl.glb
+def sec(x, hw, zb, zt, k=20) = [(x, hw*cos(2*pi*i/k), (zb+zt)/2 + (zt-zb)/2*sin(2*pi*i/k)) for i in range(k)]
+
+def tire(x, y) = cyl(0.40, 0.27, axis="y") | bevel(all, 0.055, segs=3) | move(x, y, 0.40) | mat("rubber")
+def rim(x, y) = cyl(0.285, 0.22, axis="y") | move(x, y, 0.40) | mat(color=(0.035, 0.038, 0.042), metallic=0.85, roughness=0.3)
+def disc(x, y, s) = cyl(0.215, 0.028, axis="y") | move(x, y + s*0.10, 0.40) | mat(color=(0.55, 0.56, 0.58), metallic=0.9, roughness=0.35)
+def spokes(x, y, s) = box(0.05, 0.036, 0.275, at=(0, 0, 0.145)) | radial(10, axis="y") | move(x, y + s*0.121, 0.40) | mat(color=(0.22, 0.23, 0.25), metallic=0.9, roughness=0.28)
+def lip(x, y, s) = torus(0.275, 0.024) | rot(90, 0, 0) | move(x, y + s*0.124, 0.40) | mat(color=(0.80, 0.82, 0.85), metallic=1, roughness=0.14)
+def hub(x, y, s) = cyl(0.06, 0.05, axis="y") | move(x, y + s*0.13, 0.40) | mat(color=(0.30, 0.31, 0.33), metallic=0.9, roughness=0.25)
+def caliper(x, y, s) = box(0.12, 0.06, 0.19, at=(0, 0, 0.21)) | rot(0, 35, 0) | move(x, y + s*0.075, 0.40) | mat(color=(0.9, 0.1, 0.06), metallic=0.3, roughness=0.35)
+def arch(x, y, s) = torus(0.44, 0.055, segs=28) | rot(90, 0, 0) | move(x, y + s*0.02, 0.40) | mat(color="#e6e3da", metallic=0.35, roughness=0.28, clearcoat=1)
+
+# --- Gövde (inci beyazı, yüksek)
+body = loft([
+  [(-2.38, 0, 0.95)],
+  sec(-2.32, 0.78, 0.50, 1.25),
+  sec(-2.05, 0.95, 0.40, 1.32),
+  sec(-1.50, 0.99, 0.36, 1.32),
+  sec(-0.80, 1.00, 0.33, 1.28),
+  sec(0.00, 1.00, 0.32, 1.24),
+  sec(0.80, 0.99, 0.33, 1.20),
+  sec(1.55, 0.97, 0.36, 1.12),
+  sec(2.05, 0.90, 0.40, 0.98),
+  sec(2.30, 0.72, 0.44, 0.86),
+  [(2.38, 0, 0.72)]
+]) | smooth(45) | mat(color="#e6e3da", metallic=0.35, roughness=0.28, clearcoat=1)
+
+# --- Cam kabin (koyu cam)
+canopy = loft([
+  [(1.35, 0, 1.20)],
+  sec(1.10, 0.72, 1.19, 1.34),
+  sec(0.60, 0.84, 1.19, 1.55),
+  sec(0.00, 0.88, 1.19, 1.68),
+  sec(-0.70, 0.88, 1.19, 1.70),
+  sec(-1.50, 0.84, 1.19, 1.66),
+  sec(-2.00, 0.76, 1.19, 1.50),
+  sec(-2.24, 0.60, 1.19, 1.32),
+  [(-2.35, 0, 1.24)]
+]) | smooth(45) | mat(color=(0.015, 0.022, 0.03), metallic=0.55, roughness=0.06, clearcoat=1)
+
+
+# --- Tekerlekler
+tireFR = tire(1.48, 0.87)
+tireFL = tire(1.48, -0.87)
+tireRR = tire(-1.45, 0.87)
+tireRL = tire(-1.45, -0.87)
+rimFR = rim(1.48, 0.87)
+rimFL = rim(1.48, -0.87)
+rimRR = rim(-1.45, 0.87)
+rimRL = rim(-1.45, -0.87)
+discFR = disc(1.48, 0.87, 1)
+discFL = disc(1.48, -0.87, -1)
+discRR = disc(-1.45, 0.87, 1)
+discRL = disc(-1.45, -0.87, -1)
+spokesFR = spokes(1.48, 0.87, 1)
+spokesFL = spokes(1.48, -0.87, -1)
+spokesRR = spokes(-1.45, 0.87, 1)
+spokesRL = spokes(-1.45, -0.87, -1)
+lipFR = lip(1.48, 0.87, 1)
+lipFL = lip(1.48, -0.87, -1)
+lipRR = lip(-1.45, 0.87, 1)
+lipRL = lip(-1.45, -0.87, -1)
+hubFR = hub(1.48, 0.87, 1)
+hubFL = hub(1.48, -0.87, -1)
+hubRR = hub(-1.45, 0.87, 1)
+hubRL = hub(-1.45, -0.87, -1)
+caliperFR = caliper(1.48, 0.87, 1)
+caliperFL = caliper(1.48, -0.87, -1)
+caliperRR = caliper(-1.45, 0.87, 1)
+caliperRL = caliper(-1.45, -0.87, -1)
+archFR = arch(1.48, 0.87, 1)
+archFL = arch(1.48, -0.87, -1)
+archRR = arch(-1.45, 0.87, 1)
+archRL = arch(-1.45, -0.87, -1)
+
+# --- Detaylar (siyah trim)
+bumperF = box(0.26, 1.55, 0.20, at=(2.22, 0, 0.42)) | bevel(vertical, 0.06, segs=2) | mat(color=(0.025, 0.028, 0.032), metallic=0.25, roughness=0.45)
+grille = box(0.06, 0.95, 0.24, at=(2.34, 0, 0.74)) | bevel(vertical, 0.04, segs=2) | mat(color=(0.025, 0.028, 0.032), metallic=0.25, roughness=0.45)
+bumperR = box(0.26, 1.55, 0.20, at=(-2.24, 0, 0.42)) | bevel(vertical, 0.06, segs=2) | mat(color=(0.025, 0.028, 0.032), metallic=0.25, roughness=0.45)
+skirtR = box(2.00, 0.06, 0.12, at=(0.0, 0.975, 0.30)) | bevel(vertical, 0.03, segs=2) | mat(color=(0.025, 0.028, 0.032), metallic=0.25, roughness=0.45)
+skirtL = box(2.00, 0.06, 0.12, at=(0.0, -0.975, 0.30)) | bevel(vertical, 0.03, segs=2) | mat(color=(0.025, 0.028, 0.032), metallic=0.25, roughness=0.45)
+headR = box(0.28, 0.06, 0.06) | rot(0, 10, 12) | move(2.20, 0.66, 0.93) | mat(color=(0.9, 0.95, 1.0), emissive=(0.8, 0.9, 1.0), emission=2.5, roughness=0.15, metallic=0.1)
+headL = box(0.28, 0.06, 0.06) | rot(0, 10, -12) | move(2.20, -0.66, 0.93) | mat(color=(0.9, 0.95, 1.0), emissive=(0.8, 0.9, 1.0), emission=2.5, roughness=0.15, metallic=0.1)
+tail = box(0.06, 1.34, 0.05, at=(-2.32, 0, 1.18)) | mat(color=(0.5, 0.02, 0.02), emissive=(1.0, 0.07, 0.04), emission=3.0, roughness=0.2)
+mirrorR = sphere(0.085) | scale(1.4, 1.0, 0.7) | move(0.82, 1.09, 1.26) | mat(color="#e6e3da", metallic=0.35, roughness=0.28, clearcoat=1)
+mirrorL = sphere(0.085) | scale(1.4, 1.0, 0.7) | move(0.82, -1.09, 1.26) | mat(color="#e6e3da", metallic=0.35, roughness=0.28, clearcoat=1)
+armR = box(0.05, 0.14, 0.03, at=(0.80, 1.01, 1.24)) | mat(color=(0.025, 0.028, 0.032), metallic=0.25, roughness=0.45)
+armL = box(0.05, 0.14, 0.03, at=(0.80, -1.01, 1.24)) | mat(color=(0.025, 0.028, 0.032), metallic=0.25, roughness=0.45)
+handleR = box(0.17, 0.02, 0.025, at=(-0.20, 0.998, 1.02)) | mat(color=(0.025, 0.028, 0.032), metallic=0.25, roughness=0.45)
+handleL = box(0.17, 0.02, 0.025, at=(-0.20, -0.998, 1.02)) | mat(color=(0.025, 0.028, 0.032), metallic=0.25, roughness=0.45)
+
+camera((-5.6, -5.8, 2.6), (0, 0, 0.8), fov=35)

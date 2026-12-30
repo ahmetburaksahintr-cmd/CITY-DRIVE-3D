@@ -7,6 +7,8 @@ export interface InputCallbacks {
   onReset(): void;
   onHelp(): void;
   onMenu(): void;
+  onTimeNext(): void;
+  onWeatherNext(): void;
 }
 
 export interface DriveInput {
@@ -28,6 +30,8 @@ const GAME_KEYS = new Set([
   'KeyC',
   'KeyM',
   'KeyH',
+  'KeyT',
+  'KeyY',
   'Space',
   'Escape',
 ]);
@@ -46,7 +50,7 @@ export class InputManager {
 
   private isTyping(e: KeyboardEvent): boolean {
     const t = e.target as HTMLElement | null;
-    return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA');
+    return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
   }
 
   private onKeyDown(e: KeyboardEvent): void {
@@ -81,6 +85,12 @@ export class InputManager {
       case 'KeyH':
         this.cb.onHelp();
         break;
+      case 'KeyT':
+        this.cb.onTimeNext();
+        break;
+      case 'KeyY':
+        this.cb.onWeatherNext();
+        break;
       case 'Escape':
         this.cb.onMenu();
         break;
@@ -89,7 +99,7 @@ export class InputManager {
     }
   }
 
-  /** Klavye + kontrolcü girişini birleştirir. */
+  /** Klavye + kontrolcü girişini birleştirir. Direksiyon ham hedeftir; yumuşatma fizikte yapılır. */
   sample(): DriveInput {
     let throttle = this.keys.has('KeyW') ? 1 : 0;
     let brake = this.keys.has('KeyS') ? 1 : 0;

@@ -10,12 +10,13 @@
   </head>
   <body>
     <div id="cesium"></div>
+    <div id="weather-tint"></div>
 
     <div id="start" class="overlay">
       <div class="panel start-panel">
         <header>
           <div class="brand">CITY DRIVE <span>3D</span></div>
-          <p class="tagline">OpenStreetMap + Cesium ile gerçek şehirlerde 3D açık dünya sürüşü</p>
+          <p class="tagline">OpenStreetMap + uydu görüntüsü + Cesium ile gerçek şehirlerde 3D açık dünya sürüşü</p>
         </header>
 
         <section>
@@ -36,26 +37,45 @@
         </section>
 
         <section>
-          <h2>2 · Arabanı seç</h2>
-          <div id="car-list" class="car-list"></div>
+          <h2>2 · Arabanı seç <span class="count-badge" id="car-count"></span></h2>
+          <div id="car-detail-start" class="car-detail"></div>
+          <div id="car-list-start" class="car-list"></div>
         </section>
 
         <section>
-          <h2>3 · Grafik kalitesi</h2>
-          <div id="quality-start" class="quality-list"></div>
-          <p class="hint">Düşük ayar eski bilgisayarlarda akıcı çalışır. Yüksek ayar gölge ve daha fazla bina gösterir.</p>
+          <h2>3 · Dünya, saat ve hava</h2>
           <h3>Saat</h3>
-          <div id="time-start" class="quality-list"></div>
+          <div id="time-start" class="chip-list"></div>
+          <h3>Hava durumu</h3>
+          <div id="weather-start" class="chip-list"></div>
+          <p id="weather-desc" class="hint"></p>
+          <h3>Harita görünümü</h3>
+          <div id="imagery-start" class="chip-list"></div>
+        </section>
+
+        <section>
+          <h2>4 · Grafik kalitesi</h2>
+          <div id="quality-start" class="quality-list"></div>
+          <p class="hint">Düşük ayar eski bilgisayarlarda akıcı çalışır. Yüksek ayar gölge, ışık parlaması ve daha fazla bina gösterir.</p>
+        </section>
+
+        <section>
+          <h2>5 · Direksiyon kalibrasyonu</h2>
+          <div id="calib-start" class="calib-list"></div>
+          <button id="calib-reset-start" class="btn ghost small-btn">Varsayılan ayarlara dön</button>
         </section>
 
         <button id="start-btn" class="btn primary big">Sürüşe Başla</button>
-        <p class="hint center">Harita ve bina verisi: © OpenStreetMap katkıcıları · 3D araç modelleri: Bob · v1.1.0</p>
+        <p class="hint center">
+          Harita © OpenStreetMap katkıcıları · Uydu görüntüsü © Esri, Maxar, Earthstar Geographics · 3D araç modelleri: Bob · v1.2.0
+        </p>
       </div>
     </div>
 
     <div id="hud" class="hidden">
       <div class="hud-top-left">
         <div id="hud-car" class="hud-car">—</div>
+        <div id="hud-env" class="hud-env">—</div>
         <div id="hud-place" class="hud-place">—</div>
         <div id="hud-status" class="hud-status">—</div>
       </div>
@@ -63,6 +83,8 @@
         <button id="btn-cam" class="btn small ghost" title="V">Kamera · V</button>
         <button id="btn-dist" class="btn small ghost" title="C">Mesafe · C</button>
         <button id="btn-mode" class="btn small ghost" title="M">Vites · M</button>
+        <button id="btn-time" class="btn small ghost" title="T">Saat · T</button>
+        <button id="btn-weather" class="btn small ghost" title="Y">Hava · Y</button>
         <button id="btn-help" class="btn small ghost" title="H">Yardım · H</button>
         <button id="btn-menu" class="btn small ghost" title="Esc">Menü · Esc</button>
       </div>
@@ -90,16 +112,24 @@
         <h2>Kontroller</h2>
         <table class="keys">
           <tr><td>W / S</td><td>Gaz / Fren (durunca S geri vites)</td></tr>
-          <tr><td>A / D</td><td>Direksiyon (sol / sağ)</td></tr>
+          <tr><td>A / D</td><td>Direksiyon (sol / sağ) — yumuşak artar, bırakınca kendine toplar</td></tr>
           <tr><td>E / Q</td><td>Vites yükselt / düşür (manuel modda)</td></tr>
           <tr><td>M</td><td>Otomatik ↔ Manuel vites</td></tr>
           <tr><td>Boşluk</td><td>El freni (drift)</td></tr>
           <tr><td>V</td><td>Kamera modu: Takip → Kaput → Tur</td></tr>
           <tr><td>C</td><td>Kamera mesafesi: Yakın → Normal → Uzak</td></tr>
+          <tr><td>T</td><td>Saati değiştir (sabah, öğle, gece…)</td></tr>
+          <tr><td>Y</td><td>Hava durumunu değiştir (yağmur, sis…)</td></tr>
           <tr><td>R</td><td>Aracı en yakın yola geri koy</td></tr>
           <tr><td>H</td><td>Bu yardım paneli</td></tr>
-          <tr><td>Esc</td><td>Menü (araç, grafik, yeni konum)</td></tr>
+          <tr><td>Esc</td><td>Menü (araç değiştir, hava, saat, kalibrasyon)</td></tr>
         </table>
+        <h3>İpuçları</h3>
+        <p class="hint">
+          Klavyede A/D tuşuna kısa basmak artık küçük bir dönüş yapar. Uzun basınca direksiyon yavaşça tam kilide
+          ulaşır. Dönüş yardımı varsayılan olarak açıktır; menüden kapatabilir veya ayarlayabilirsin. Yağmurda yol
+          kaygandır, daha erken fren yap.
+        </p>
         <h3>Kontrolcü (PlayStation / Xbox)</h3>
         <table class="keys">
           <tr><td>Sol çubuk</td><td>Direksiyon</td></tr>
@@ -118,19 +148,27 @@
 
     <div id="menu" class="overlay hidden">
       <div class="panel menu-panel">
-        <h2>Menü</h2>
+        <h2>Menü <span class="menu-sub">Oyun duraklatıldı</span></h2>
         <button id="resume-btn" class="btn primary big">Devam Et</button>
         <section>
           <h3>Araç</h3>
-          <div id="menu-car-list" class="car-list"></div>
+          <div id="car-detail-menu" class="car-detail"></div>
+          <div id="car-list-menu" class="car-list"></div>
+        </section>
+        <section>
+          <h3>Saat</h3>
+          <div id="time-menu" class="chip-list"></div>
+          <h3>Hava durumu</h3>
+          <div id="weather-menu" class="chip-list"></div>
+          <h3>Harita görünümü</h3>
+          <div id="imagery-menu" class="chip-list"></div>
         </section>
         <section>
           <h3>Grafik kalitesi</h3>
           <div id="menu-quality" class="quality-list"></div>
-        </section>
-        <section>
-          <h3>Saat</h3>
-          <div id="menu-time" class="quality-list"></div>
+          <h3>Direksiyon kalibrasyonu</h3>
+          <div id="calib-menu" class="calib-list"></div>
+          <button id="calib-reset-menu" class="btn ghost small-btn">Varsayılan ayarlara dön</button>
         </section>
         <button id="newloc-btn" class="btn ghost">Ana Menü / Yeni Konum</button>
       </div>

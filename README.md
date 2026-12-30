@@ -1,68 +1,97 @@
 # CITY DRIVE 3D
 
-OpenStreetMap + CesiumJS ile gerçek şehirlerde 3D açık dünya araba oyunu.
+OpenStreetMap + uydu görüntüsü + Cesium ile gerçek şehirlerde 3D açık dünya araba oyunu.
 
-Bir şehir, mahalle, cadde veya kendi adresini ara. Oyun o bölgenin OpenStreetMap verisini (binalar ve yollar) Overpass API ile çeker, binaları 3D olarak yükseltir ve gerçek yolların üzerinde sürmeni sağlar. Harita karoları OpenStreetMap'ten gelir. 3D araç modelleri Bob (`github.com/bndrwe/bob`) ile üretilmiştir.
+- Sürüm: **v1.2.0**
+- Depo: https://github.com/ahmetburaksahintr-cmd/CITY-DRIVE-3D
 
-## Sürümler
+## Neler var?
 
-- **v1.1.0** — Videodaki (İstanbul Yolları) turkuaz GT'den esinlenen yeni nesil araç modelleri: Bob ile loft tabanlı akıcı gövdeler, koyu cam kabin, 10 kollu jantlar, sarı/kırmızı kaliperler, LED farlar ve stop barları. Yeni araçlar: **Teal GT** (turkuaz), **Crimson GT** (kırmızı coupe, arka kanatlı), **Pearl SUV** (inci beyazı). Ayrıca güneş ışığı, araç gölgesi ve **Saat: Gündüz / Gün batımı** seçimi eklendi.
-- **v1.0.0** — İlk sürüm: Cesium + OpenStreetMap tabanlı 3D şehir, Overpass ile bina/yol akışı, 3 araç (Şehir Hatchesi, Spor Coupe, SUV 4x4), gerçekçi araç fiziği, otomatik/manuel vites, 3 kamera modu, Düşük/Orta/Yüksek grafik ayarı, klavye + kontrolcü desteği, adres arama ve konum seçimi.
+### Araçlar
+- **27 araç**, 5 gövde tipi: GT Coupe, Spor Coupe (muscle), SUV, Sedan, Hatchback.
+- **16 renkli gökkuşağı paleti**: kırmızı, turuncu, sarı, lime, yeşil, turkuaz, gök mavisi, mavi, indigo, mor, magenta, pembe, altın, gümüş, beyaz, siyah.
+- Her aracın kendi motoru, şanzımanı, ağırlığı, tutuşu, freni ve dönüşü var. Menüde 0-100, son hız, tork, ağırlık, çekiş ve 6 istatistik çubuğu canlı gösterilir.
+- İstenen araç için boya değiştirilebilir (5 gövde × 16 renk = 80 hazır GLB model).
+- Oyun durdurulup menüden araç ve boya sürüş sırasında değiştirilebilir.
 
-## Araçlar
+### Sürüş ve fizik
+- Özel 2D bisiklet modeli: kayma açıları, lastik tutunma sınırı, yaw limiti, ağırlık transferi hissi, ağırlık merkezi, çekiş dağılımı (önden / arkadan / 4x4), manuel ve otomatik vites, el freni, devir kesici.
+- **Klavye kalibrasyonu**: A/D tuşuna kısa basmak artık küçük bir dönüş yapar. Direksiyon yumuşak artar, bırakınca hızlıca kendine toplar. Menüden 4 ayar yapılabilir: direksiyon hızı, kendine toplama, dönüş yardımı, hız hassasiyeti (varsayılana dönme düğmesi var).
+- Yağmurda yol tutunması %72'ye düşer: hızlanma yavaşlar, fren mesafesi ~%18 uzar, virajlarda araç kayar. Yağmur sonrası tutunma %86'dır.
+- Klavye ve kontrolcü (PlayStation / Xbox) desteği.
 
-| Araç | Model dosyası | Kaynak |
-| --- | --- | --- |
-| Teal GT | `public/models/car_teal.glb` | `tools/bob/gt_teal.pipe` |
-| Crimson GT | `public/models/car_crimson.glb` | `tools/bob/gt_crimson.pipe` |
-| Pearl SUV | `public/models/car_pearl.glb` | `tools/bob/gt_pearl.pipe` |
-
-Modelleri yeniden üretmek için (Bob kurulu olmalı):
-
-```bash
-bob eval tools/bob/gt_teal.pipe --scene -q --out public/models/car_teal.glb
-bob eval tools/bob/gt_crimson.pipe --scene -q --out public/models/car_crimson.glb
-bob eval tools/bob/gt_pearl.pipe --scene -q --out public/models/car_pearl.glb
-```
-
-## Kurulum ve çalıştırma
-
-Ön koşul: [Bun](https://bun.sh) (veya Node.js 22+).
-
-```bash
-bun install        # bağımlılıklar + Cesium statik dosyaları public/cesium içine kopyalanır
-bun run dev        # http://127.0.0.1:5173
-bun run build      # dist/ üretir
-bun run typecheck
-```
+### Dünya (Cesium + OpenStreetMap + uydu)
+- Harita görünümü: **Uydu + Harita** (Esri World Imagery + sokak/bölge etiketleri), **Uydu**, **Sokak Haritası** (OSM).
+- Overpass API'den sürekli akan gerçek veriler:
+  - 3D binalar (yükseklik ve kat etiketlerine göre, 16 renkli cephe paleti)
+  - yollar (tipe göre stil ve genişlik)
+  - **köprüler**: yükseltilmiş güverte, ayaklar, korkuluklar; uzun köprülerde iki kule ve asma halatlar
+  - **otobüs/metrobüs durakları**: çatılı, camlı, banklı ve tabelalı duraklar
+  - **otoparklar**: asfalt zemin ve park halinde araçlar
+  - parklar, su alanları, ağaçlar, duvar/çit/bariyerler
+- 20 şehir kısayolu (Türkiye + dünya) ve dünya genelinde adres arama (Nominatim). "Konumum" düğmesi kendi konumunu seçer.
+- 7 saat: Sabaha Karşı, Sabah, Öğle, Öğleden Sonra, Akşamüstü, Gün Batımı, Gece (gerçek güneş konumu, gölgeler, yıldızlı gece).
+- 5 hava durumu: Açık, Parçalı Bulutlu, Sisli, Yağmurlu, Yağmur Sonrası (sis, ışık, ekran yağmuru ve yol tutunması birlikte değişir).
+- 3 grafik kalitesi: Düşük, Orta, Yüksek (çözünürlük, gölge, FXAA, doku detayı, ışık parlaması/bloom).
 
 ## Kontroller
 
 | Tuş | Görev |
 | --- | --- |
-| W / S | Gaz / Fren (dururken S geri vites) |
+| W / S | Gaz / Fren (durunca S geri vites) |
 | A / D | Direksiyon |
-| E / Q | Vites yükselt / düşür (manuel mod) |
-| M | Otomatik ↔ Manuel vites |
+| E / Q | Vites yükselt / düşür (manuel) |
+| M | Otomatik ↔ Manuel |
 | Boşluk | El freni |
 | V | Kamera: Takip → Kaput → Tur |
 | C | Kamera mesafesi: Yakın → Normal → Uzak |
+| T | Saati değiştir |
+| Y | Hava durumunu değiştir |
 | R | Aracı en yakın yola koy |
 | H | Yardım |
-| Esc | Menü (araç, grafik, yeni konum) |
+| Esc | Menü (araç, boya, saat, hava, harita, kalite, kalibrasyon) |
 
-Kontrolcü: Sol çubuk direksiyon, RT/LT gaz/fren, RB/LB vites, A/Cross el freni, Y/Üçgen otomatik, X/Kare kamera, B/Daire mesafe, Back/Share sıfırla, Start menü.
+Kontrolcü: sol çubuk direksiyon, RT/LT gaz/fren, RB/LB vites, A/Cross el freni, Y/Üçgen otomatik-manuel, X/Kare kamera, B/Daire kamera mesafesi, Back/Share yola koy, Start/Options menü.
 
-## Teknoloji
+## Çalıştırma
 
-- **CesiumJS** — 3D dünya, kamera, model ve primitif çizimi
-- **OpenStreetMap** — harita karoları; Overpass API ile bina ve yol verisi
-- **Nominatim** — adres/şehir arama
-- **Bob** — 3D araç modelleri (`tools/bob/gt_*.pipe` → `public/models/car_*.glb`)
-- **Vite + TypeScript**
+```bash
+bun install
+bun run dev        # http://127.0.0.1:5173
+bun run build
+bun run typecheck
+```
 
-## Notlar
+Gereken: internet bağlantısı (karolar, Overpass, Nominatim). Oturum açma veya API anahtarı gerekmez.
 
-- Harita karoları ve Overpass/Nominatim istekleri internet ister.
-- `public/cesium` klasörü üretilmiştir ve depoya eklenmez; `bun install` ile yeniden oluşur.
-- Veri lisansı: © OpenStreetMap katkıcıları (ODbL).
+## Araç modelleri (Bob)
+
+Modeller Bob ile pipe betiklerinden üretilir (`tools/bob/tm_*.pipe` = gövde şablonları).
+
+```bash
+bun tools/bob/gen_models.mjs            # 5 gövde × 16 renk = 80 GLB
+bun tools/bob/gen_models.mjs --only suv # sadece bir gövde
+bob eval tools/bob/tm_sedan.pipe --fast --render out.png --size 960x600 -q  # önizleme
+```
+
+Renk veya şablon değişince `src/cars.ts` içindeki `PAINTS` listesi ile `tools/bob/gen_models.mjs` içindeki `PAINTS` aynı tutulmalıdır.
+
+## Testler
+
+```bash
+bun tools/sim_test.ts                          # tüm araçların 0-100 / son hızı, klavye direksiyonu, ıslak fren
+bun tools/overpass_test.ts [lat] [lon] [yarıçap] # Overpass sorgusu ve gelen veri sayıları
+```
+
+## Sürümler
+
+- **v1.0.0** — İlk oyun: OSM binaları/yolları, 3 temel araç, fizik, kameralar, HUD, arama, kalite ayarları, klavye + kontrolcü.
+- **v1.1.0** — Bob ile çok malzemeli GLB araçlar (Teal GT, Crimson GT, Pearl SUV), gün ışığı/gün batımı.
+- **v1.2.0** — Klavye direksiyon kalibrasyonu ve dönüş yardımı, 27 araç + 16 renk + 5 gövde, araç/boya menüsü ve sürüşte araç değiştirme, uydu + OSM haritası, köprüler, duraklar, otoparklar, parklar, su, ağaçlar, bariyerler, 7 saat, 5 hava durumu, ıslak zemin fiziği, bloom.
+
+## Veri kaynakları
+
+- Harita ve yapı verisi © OpenStreetMap katkıcıları (ODbL)
+- Uydu görüntüsü ve etiketler © Esri, Maxar, Earthstar Geographics
+- 3D motor: CesiumJS
+- Araç modelleri: Bob

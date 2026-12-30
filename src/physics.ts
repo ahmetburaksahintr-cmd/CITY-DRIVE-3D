@@ -5,7 +5,20 @@ export interface CarInput {
   brake: number;
   steer: number;
   handbrake: boolean;
+  /** Hava durumu yol tutunma çarpanı (ıslak yol = 0.72). */
+  gripScale?: number;
+  /** Direksiyon kalibrasyonu: tam kilide ulaşma hızı (1/sn). */
+  steerRate?: number;
+  /** Direksiyon kalibrasyonu: bırakınca kendine toplama hızı (1/sn). */
+  steerReturn?: number;
+  /** Dönüş yardımı 0..1: savrulmayı azaltır, şeritte tutar. */
+  assist?: number;
+  /** Hıza göre direksiyon kısıtı çarpanı. */
+  speedSens?: number;
 }
+
+/** Klavye için yumuşak varsayılan kalibrasyon. */
+export const DEFAULT_CALIB = { steerRate: 2.4, steerReturn: 4.4, assist: 0.6, speedSens: 1 };
 
 export interface CarState {
   lon: number;
@@ -100,10 +113,23 @@ export function stepCar(
   shiftDown: boolean,
 ): void {
   const n = spec.gears.length;
+  const steerRate = clamp(input.steerRate ?? DEFAULT_CALIB.steerRate, 0.6, 8);
+  const steerReturn = clamp(input.steerReturn ?? DEFAULT_CALIB.steerReturn, 0.6, 12);
+  const assist = clamp(input.assist ?? DEFAULT_CALIB.assist, 0, 1);
+  const speedSens = clamp(input.speedSens ?? DEFAULT_CALIB.speedSens, 0.2, 2.5);
+  const gripScale = clamp(input.gripScale ?? 1, 0.3, 1.2);
+
   s.shiftTimer = Math.max(0, s.shiftTimer - dt);
   s.throttleSm += (clamp(input.throttle, 0, 1) - s.throttleSm) * Math.min(1, dt * 9);
   s.brakeSm += (clamp(input.brake, 0, 1) - s.brakeSm) * Math.min(1, dt * 12);
-  s.steerSm += (clamp(input.steer, -1, 1) - s.steerSm) * Math.min(1, dt * 7);
+
+  // --- Direksiyon girişi: klavye için yumuşak artış (anlık kırma yok), bırakınca hızlı toparlama.
+  const steerTarget = clamp(input.steer, -1, 1);
+  const returning = Math.abs(steerTarget) < Math.abs(s.steerSm) || steerTarget * s.steerSm < 0;
+  const rate = returning ? steerReturn : steerRate * (0.5 + 0.5 * Math.abs(steerTarget));
+  const dSteer = steerTarget - s.steerSm;
+  const maxStep = rate * dt;
+  s.steerSm += Math.abs(dSteer) <= maxStep ? dSteer : Math.sign(dSteer) * maxStep;
 
   // --- Manuel vites değişimi
   if (!s.auto) {
@@ -182,12 +208,15 @@ export function stepCar(
   const ratioAbs = Math.abs(ratio);
   const factor = engineFactor(s.rpm, spec);
   const clutch = s.shiftTimer > 0 ? 0.12 : 1;
+  // Gerçek vites devri: kesici (rev limiter) bu devri aşınca motoru keser
+  const gearRpm = Math.abs(omegaWheel * ratio * spec.finalDrive) * (60 / (2 * Math.PI));
+  const limiter = ratio > 0 ? gearRpm < spec.redlineRpm : true;
   let fDrive = 0;
-  if (ratioAbs > 0 && s.rpm < spec.redlineRpm && throttle > 0.01) {
+  if (ratioAbs > 0 && limiter && s.rpm < spec.redlineRpm && throttle > 0.01) {
     const torque = spec.maxTorque * factor * throttle * clutch;
     fDrive = ((torque * ratioAbs * spec.finalDrive * spec.efficiency) / spec.wheelRadius) * Math.sign(ratio);
   }
-  const tractionMax = spec.grip * spec.mass * G * spec.driveBias;
+  const tractionMax = gripScale * spec.grip * spec.mass * G * spec.driveBias;
   const spin = Math.max(0, Math.abs(fDrive) - tractionMax) / Math.max(1, tractionMax);
   s.wheelSpin += (spin - s.wheelSpin) * Math.min(1, dt * 10);
   if (Math.abs(fDrive) > tractionMax) fDrive = Math.sign(fDrive) * tractionMax;
@@ -201,8 +230,10 @@ export function stepCar(
       Math.sign(s.vLong) *
       ((spec.maxTorque * 0.1 * factor * ratioAbs * spec.finalDrive) / spec.wheelRadius);
   }
+  // Fren kuvveti lastik tutunmasıyla sınırlıdır: ıslak yolda fren mesafesi uzar.
+  const gripBrakeMax = gripScale * spec.grip * spec.mass * G * 1.15;
   const brakeMag =
-    (moving ? 1 : 0) * (brake * spec.brakeForce + (input.handbrake ? 0.4 * spec.mass * G : 0));
+    (moving ? 1 : 0) * (brake * Math.min(spec.brakeForce, gripBrakeMax) + (input.handbrake ? 0.4 * gripScale * spec.mass * G : 0));
   const brakeForce = Math.sign(s.vLong) * brakeMag * clutch;
 
   // --- Lastik yan kuvvetleri (bicycle model + kayma)
@@ -213,21 +244,23 @@ export function stepCar(
   const Fzr = (spec.mass * G * a) / L;
   const speedAbs = Math.abs(s.vLong);
 
-  const steerMaxNow = spec.steerMax / (1 + speedAbs * 0.045);
-  s.steerAngle += (s.steerSm * steerMaxNow - s.steerAngle) * Math.min(1, dt * 12);
+  // Hız arttıkça direksiyon kilidi azalır: yüksek hızda küçük hareket = küçük tepki
+  const steerMaxNow = spec.steerMax / (1 + speedAbs * 0.05 * speedSens);
+  s.steerAngle += (s.steerSm * steerMaxNow - s.steerAngle) * Math.min(1, dt * 10);
   const delta = s.steerAngle;
   const dir = s.vLong >= 0 ? 1 : -1;
 
-  // Stabilite yardımı: lastik tutunmasının izin verdiğinden hızlı dönüşü engelle
-  const yawLimit = (spec.grip * 1.15 * G) / Math.max(speedAbs, 2);
+  // Fiziksel dönüş sınırı: lastik tutunmasının izin verdiğinden hızlı dönüş olmaz
+  const yawLimit = (gripScale * spec.grip * 1.15 * G) / Math.max(speedAbs, 2);
   if (Math.abs(s.yawRate) > yawLimit) s.yawRate = Math.sign(s.yawRate) * yawLimit;
 
   const slipF = Math.atan2(s.vLat + s.yawRate * a, speedAbs + 1.0) - delta * dir;
   const slipR = Math.atan2(s.vLat - s.yawRate * b, speedAbs + 1.0);
 
   const rwd = spec.driveBias < 0.75;
-  const muF = spec.grip;
+  const muF = gripScale * spec.grip;
   const muR =
+    gripScale *
     spec.grip *
     (input.handbrake ? 0.32 : 1) *
     (rwd && s.wheelSpin > 0.1 ? Math.max(0.5, 1 - s.wheelSpin * 0.35) : 1);
@@ -255,10 +288,18 @@ export function stepCar(
   s.vLat += ayBody * dt;
   s.yawRate += yawAcc * dt;
 
+  // --- Dönüş yardımı: aracı direksiyonun istediği yöne yumuşakça çeker, savrulmayı keser.
+  if (assist > 0 && !input.handbrake && s.vLong > 0.5) {
+    const yawKin = clamp((s.vLong / L) * Math.tan(delta), -yawLimit, yawLimit);
+    s.yawRate += (yawKin - s.yawRate) * Math.min(1, dt * assist * 3.2);
+    s.vLat *= Math.max(0, 1 - dt * assist * 1.9);
+  }
+
   // --- Direksiyon bırakılınca savrulmayı toparla (stabilite yardımı)
   if (Math.abs(s.steerSm) < 0.15 && !input.handbrake) {
-    s.yawRate *= Math.max(0, 1 - dt * 1.1);
-    s.vLat *= Math.max(0, 1 - dt * 0.7);
+    const k = 1 - assist * 0.5;
+    s.yawRate *= Math.max(0, 1 - dt * 1.1 * k);
+    s.vLat *= Math.max(0, 1 - dt * 0.7 * k);
   }
 
   // --- Düşük hızda denge
@@ -289,4 +330,30 @@ export function stepCar(
   s.slipFront = slipF;
   s.slipRear = slipR;
   s.speedKmh = speedAbs * 3.6;
+}
+
+/** Menüdeki performans etiketleri için basit düz yol simülasyonu (tam gaz, otomatik vites). */
+export function estimatePerf(spec: CarSpec): { zeroTo100: number; topSpeed: number } {
+  const s = createCarState(0, 0, 0, true);
+  s.gear = 1;
+  s.rpm = spec.idleRpm;
+  const input: CarInput = { throttle: 1, brake: 0, steer: 0, handbrake: false, assist: 0.6 };
+  const dt = 1 / 120;
+  let t = 0;
+  let zeroTo100 = 0;
+  let top = 0;
+  let sinceGain = 0;
+  for (let i = 0; i < 120 * 70; i++) {
+    stepCar(s, spec, input, dt, false, false);
+    t += dt;
+    if (!zeroTo100 && s.speedKmh >= 100) zeroTo100 = t;
+    if (s.speedKmh > top + 0.05) {
+      top = s.speedKmh;
+      sinceGain = 0;
+    } else {
+      sinceGain += dt;
+    }
+    if (t > 20 && sinceGain > 3) break; // son hıza ulaşıldı
+  }
+  return { zeroTo100, topSpeed: top };
 }

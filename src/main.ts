@@ -1,10 +1,18 @@
 import * as Cesium from 'cesium';
 import 'cesium/Build/Cesium/Widgets/widgets.css';
 import './styles.css';
-import { CARS, getCar, type CarSpec } from './cars';
-import { createCarState, stepCar, type CarState } from './physics';
+import { CARS, PAINTS, SHAPE_NAMES, getCar, getPaint, withPaint, type CarSpec } from './cars';
+import {
+  createCarState,
+  stepCar,
+  estimatePerf,
+  DEFAULT_CALIB,
+  type CarInput,
+  type CarState,
+} from './physics';
 import { CityManager } from './city';
-import { InputManager } from './input';
+import { InputManager, type DriveInput } from './input';
+import { WEATHERS, getWeather, RainOverlay, type WeatherId } from './weather';
 
 function el<T extends HTMLElement>(id: string): T {
   const e = document.getElementById(id);
@@ -13,12 +21,27 @@ function el<T extends HTMLElement>(id: string): T {
 }
 
 type Quality = 'low' | 'medium' | 'high';
-type TimeOfDay = 'day' | 'sunset';
+type TimeId = 'dawn' | 'morning' | 'noon' | 'afternoon' | 'evening' | 'sunset' | 'night';
+type ImageryId = 'sat' | 'hybrid' | 'map';
+
+interface Calib {
+  steerRate: number;
+  steerReturn: number;
+  assist: number;
+  speedSens: number;
+}
+
 interface Settings {
   carId: string;
   quality: Quality;
-  time: TimeOfDay;
+  time: TimeId;
+  weather: WeatherId;
+  imagery: ImageryId;
+  /** Araç başına seçilen boya (yoksa aracın kendi rengi). */
+  paints: Record<string, string>;
+  calib: Calib;
 }
+
 interface GameLocation {
   lon: number;
   lat: number;
@@ -27,12 +50,50 @@ interface GameLocation {
 
 const QUALITY: Record<
   Quality,
-  { label: string; radius: number; maxBuildings: number; resolution: number; fxaa: boolean; shadows: boolean; sse: number }
+  { label: string; radius: number; maxBuildings: number; resolution: number; fxaa: boolean; shadows: boolean; sse: number; bloom: boolean }
 > = {
-  low: { label: 'Düşük', radius: 320, maxBuildings: 450, resolution: 0.65, fxaa: false, shadows: false, sse: 4 },
-  medium: { label: 'Orta', radius: 480, maxBuildings: 900, resolution: 0.85, fxaa: true, shadows: true, sse: 2 },
-  high: { label: 'Yüksek', radius: 650, maxBuildings: 1500, resolution: 1.0, fxaa: true, shadows: true, sse: 1.5 },
+  low: { label: 'Düşük', radius: 320, maxBuildings: 420, resolution: 0.7, fxaa: false, shadows: false, sse: 4, bloom: false },
+  medium: { label: 'Orta', radius: 480, maxBuildings: 900, resolution: 0.9, fxaa: true, shadows: true, sse: 2, bloom: false },
+  high: { label: 'Yüksek', radius: 650, maxBuildings: 1700, resolution: 1.0, fxaa: true, shadows: true, sse: 1.3, bloom: true },
 };
+
+interface TimeInfo {
+  id: TimeId;
+  label: string;
+  hour: number;
+  night: boolean;
+}
+
+const TIMES: TimeInfo[] = [
+  { id: 'dawn', label: 'Sabaha Karşı', hour: 5.1, night: false },
+  { id: 'morning', label: 'Sabah', hour: 7.6, night: false },
+  { id: 'noon', label: 'Öğle', hour: 12.6, night: false },
+  { id: 'afternoon', label: 'Öğleden Sonra', hour: 15.8, night: false },
+  { id: 'evening', label: 'Akşamüstü', hour: 18.2, night: false },
+  { id: 'sunset', label: 'Gün Batımı', hour: 19.7, night: false },
+  { id: 'night', label: 'Gece', hour: 23.2, night: true },
+];
+
+const IMAGERY: { id: ImageryId; label: string }[] = [
+  { id: 'hybrid', label: 'Uydu + Harita' },
+  { id: 'sat', label: 'Uydu' },
+  { id: 'map', label: 'Sokak Haritası' },
+];
+
+const CALIB_DEFS: {
+  key: keyof Calib;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  fmt: (v: number) => string;
+  desc: string;
+}[] = [
+  { key: 'steerRate', label: 'Direksiyon hızı', min: 1.0, max: 4.5, step: 0.1, fmt: (v) => v.toFixed(1), desc: 'Tuşa basınca direksiyonun tam kilide ulaşma hızı. Düşük = daha yumuşak.' },
+  { key: 'steerReturn', label: 'Kendine toplama', min: 1.5, max: 9, step: 0.1, fmt: (v) => v.toFixed(1), desc: 'Tuşu bırakınca direksiyonun düzelme hızı. Yüksek = daha çabuk düzelir.' },
+  { key: 'assist', label: 'Dönüş yardımı', min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + '%', desc: 'Aracı direksiyonun istediği yöne çeker, savrulmayı azaltır. Klavye için %50-70 önerilir.' },
+  { key: 'speedSens', label: 'Hız hassasiyeti', min: 0.3, max: 1.9, step: 0.05, fmt: (v) => v.toFixed(2), desc: 'Yüksek hızda direksiyonun ne kadar kısılacağı. Yüksek = yüksek hızda daha sakin.' },
+];
 
 const PRESETS: GameLocation[] = [
   { label: 'İstanbul', lat: 41.0082, lon: 28.9784 },
@@ -40,24 +101,44 @@ const PRESETS: GameLocation[] = [
   { label: 'İzmir', lat: 38.4237, lon: 27.1428 },
   { label: 'Bursa', lat: 40.1885, lon: 29.061 },
   { label: 'Antalya', lat: 36.8969, lon: 30.7133 },
+  { label: 'Trabzon', lat: 41.0027, lon: 39.7168 },
+  { label: 'Kapadokya', lat: 38.6431, lon: 34.8289 },
   { label: 'Londra', lat: 51.5074, lon: -0.1278 },
   { label: 'New York', lat: 40.758, lon: -73.9855 },
   { label: 'Paris', lat: 48.8566, lon: 2.3522 },
   { label: 'Tokyo', lat: 35.6762, lon: 139.6503 },
+  { label: 'Dubai', lat: 25.1972, lon: 55.2744 },
+  { label: 'Roma', lat: 41.8902, lon: 12.4922 },
+  { label: 'Barselona', lat: 41.4036, lon: 2.1744 },
+  { label: 'Berlin', lat: 52.5163, lon: 13.3777 },
+  { label: 'Amsterdam', lat: 52.3731, lon: 4.8922 },
+  { label: 'Moskova', lat: 55.7539, lon: 37.6208 },
+  { label: 'Sidney', lat: -33.8568, lon: 151.2153 },
+  { label: 'Los Angeles', lat: 34.0195, lon: -118.4912 },
+  { label: 'Toronto', lat: 43.6532, lon: -79.3832 },
 ];
 
 const CAM_DIST = [6.2, 9.8, 15.5];
 const CAM_HEIGHT = [2.4, 3.6, 5.6];
-const TIME_NAMES: Record<TimeOfDay, string> = { day: 'Gündüz', sunset: 'Gün batımı' };
 const CAM_NAMES = ['Takip', 'Kaput', 'Tur'];
 const DIST_NAMES = ['Yakın', 'Normal', 'Uzak'];
-const STORAGE_KEY = 'citydrive3d.settings.v1';
+const STORAGE_KEY = 'citydrive3d.settings.v2';
 
 const state = {
   viewer: null as Cesium.Viewer | null,
+  layers: null as { sat: Cesium.ImageryLayer; labels: Cesium.ImageryLayer; osm: Cesium.ImageryLayer } | null,
   city: null as CityManager | null,
   input: null as InputManager | null,
-  settings: { carId: 'teal', quality: 'medium', time: 'sunset' } as Settings,
+  rain: null as RainOverlay | null,
+  settings: {
+    carId: 'teal',
+    quality: 'medium',
+    time: 'evening',
+    weather: 'clear',
+    imagery: 'hybrid',
+    paints: {},
+    calib: { ...DEFAULT_CALIB },
+  } as Settings,
   location: { ...PRESETS[0] } as GameLocation,
   spec: getCar('teal'),
   car: null as CarState | null,
@@ -74,6 +155,7 @@ const state = {
   fpsTime: 0,
   lastStreamCheck: 0,
   lastT: 0,
+  perfCache: new Map<string, { zeroTo100: number; topSpeed: number }>(),
 };
 
 /* ---------------------------------------------------------------- ayarlar */
@@ -85,7 +167,20 @@ function loadSettings(): void {
     const s = JSON.parse(raw) as Partial<Settings>;
     if (s.carId && CARS.some((c) => c.id === s.carId)) state.settings.carId = s.carId;
     if (s.quality && s.quality in QUALITY) state.settings.quality = s.quality;
-    if (s.time && s.time in TIME_NAMES) state.settings.time = s.time;
+    if (s.time && TIMES.some((t) => t.id === s.time)) state.settings.time = s.time;
+    if (s.weather && WEATHERS.some((w) => w.id === s.weather)) state.settings.weather = s.weather;
+    if (s.imagery && IMAGERY.some((i) => i.id === s.imagery)) state.settings.imagery = s.imagery;
+    if (s.paints && typeof s.paints === 'object') {
+      for (const [car, paint] of Object.entries(s.paints)) {
+        if (CARS.some((c) => c.id === car) && PAINTS.some((p) => p.id === paint)) state.settings.paints[car] = paint;
+      }
+    }
+    if (s.calib && typeof s.calib === 'object') {
+      for (const d of CALIB_DEFS) {
+        const v = (s.calib as Partial<Calib>)[d.key];
+        if (typeof v === 'number' && Number.isFinite(v)) state.settings.calib[d.key] = Math.max(d.min, Math.min(d.max, v));
+      }
+    }
   } catch {
     /* yoksay */
   }
@@ -97,6 +192,25 @@ function saveSettings(): void {
   } catch {
     /* yoksay */
   }
+}
+
+/** Seçili aracın boyası uygulanmış güncel tanımı. */
+function specFor(id: string): CarSpec {
+  const base = getCar(id);
+  return withPaint(base, state.settings.paints[id] ?? base.paintId);
+}
+
+function carLabel(spec: CarSpec): string {
+  return `${spec.name} · ${getPaint(spec.paintId).name}`;
+}
+
+function perfOf(spec: CarSpec): { zeroTo100: number; topSpeed: number } {
+  let p = state.perfCache.get(spec.id);
+  if (!p) {
+    p = estimatePerf(spec);
+    state.perfCache.set(spec.id, p);
+  }
+  return p;
 }
 
 /* -------------------------------------------------------------------- HUD */
@@ -116,25 +230,150 @@ function setStatus(text: string): void {
 
 /* -------------------------------------------------------------------- UI */
 
-function renderCarLists(): void {
-  for (const box of [el('car-list'), el('menu-car-list')]) {
+const clamp01 = (v: number) => Math.max(0.04, Math.min(1, v));
+
+function buildCarDetail(box: HTMLElement): void {
+  const spec = state.spec;
+  const paint = getPaint(spec.paintId);
+  const perf = perfOf(spec);
+  const bars: [string, number, string][] = [
+    ['Güç', spec.maxTorque / 650, `${spec.maxTorque} Nm`],
+    ['Hızlanma', 1 - (perf.zeroTo100 || 25) / 16, `${perf.zeroTo100 ? perf.zeroTo100.toFixed(1) : '—'} sn`],
+    ['Son hız', perf.topSpeed / 330, `${Math.round(perf.topSpeed)} km/s`],
+    ['Tutuş', (spec.grip - 0.88) / 0.32, `${Math.round(spec.grip * 100)}`],
+    ['Fren', spec.brakeForce / 22000, `${Math.round(spec.brakeForce / 1000)} kN`],
+    ['Dönüş', spec.steerMax / 0.62, `${Math.round((spec.steerMax * 180) / Math.PI)}°`],
+  ];
+  box.innerHTML =
+    `<div class="car-detail-head">` +
+    `<span class="car-swatch" style="background:${paint.hex}"></span>` +
+    `<div><div class="car-detail-name"></div><div class="car-detail-meta"></div></div>` +
+    `</div>` +
+    `<p class="car-detail-desc"></p>` +
+    `<div class="perf-row">` +
+    `<span class="perf-pill">0-100: ${perf.zeroTo100 ? perf.zeroTo100.toFixed(1) + ' sn' : '—'}</span>` +
+    `<span class="perf-pill">Son hız: ${Math.round(perf.topSpeed)} km/s</span>` +
+    `<span class="perf-pill">Tork: ${spec.maxTorque} Nm</span>` +
+    `<span class="perf-pill">Ağırlık: ${spec.mass} kg</span>` +
+    `<span class="perf-pill">Çekiş: ${spec.driveBias >= 0.85 ? '4x4' : spec.driveBias >= 0.55 ? 'Önden' : 'Arkadan'}</span>` +
+    `</div>` +
+    `<div class="stat-grid">` +
+    bars
+      .map(
+        ([label, v, txt]) =>
+          `<div class="stat"><span class="stat-label">${label}</span>` +
+          `<div class="stat-bar"><div style="width:${(clamp01(v) * 100).toFixed(0)}%"></div></div>` +
+          `<span class="stat-val">${txt.split(' ')[0]}</span></div>`,
+      )
+      .join('') +
+    `</div>` +
+    `<div class="paint-label">Boya — ${PAINTS.length} renk</div>` +
+    `<div class="paint-row">` +
+    PAINTS.map(
+      (p) =>
+        `<button class="paint-btn${p.id === spec.paintId ? ' active' : ''}" data-paint="${p.id}" ` +
+        `style="background:${p.hex}" title="${p.name}" aria-label="${p.name}"></button>`,
+    ).join('') +
+    `</div>`;
+
+  box.querySelector('.car-detail-name')!.textContent = spec.name;
+  box.querySelector('.car-detail-meta')!.textContent = `${spec.klass} · ${paint.name}`;
+  box.querySelector('.car-detail-desc')!.textContent = spec.desc;
+  for (const b of box.querySelectorAll<HTMLButtonElement>('.paint-btn')) {
+    b.addEventListener('click', () => setPaint(b.dataset.paint ?? ''));
+  }
+}
+
+function renderCarUI(): void {
+  el('car-count').textContent = `${CARS.length} araç`;
+  for (const [detailId, listId] of [
+    ['car-detail-start', 'car-list-start'],
+    ['car-detail-menu', 'car-list-menu'],
+  ]) {
+    buildCarDetail(el(detailId));
+    const box = el(listId);
     box.innerHTML = '';
     for (const c of CARS) {
+      const spec = specFor(c.id);
       const b = document.createElement('button');
       b.className = 'car-card' + (c.id === state.settings.carId ? ' active' : '');
       b.innerHTML =
-        '<span class="car-name"></span><span class="car-desc"></span><span class="car-stats"></span>';
+        `<span class="swatch" style="background:${getPaint(spec.paintId).hex}"></span>` +
+        `<span class="car-name"></span><span class="car-class"></span>`;
       b.querySelector('.car-name')!.textContent = c.name;
-      b.querySelector('.car-desc')!.textContent = c.desc;
-      b.querySelector('.car-stats')!.textContent = c.stats;
+      b.querySelector('.car-class')!.textContent = SHAPE_NAMES[c.shape];
       b.addEventListener('click', () => setCar(c.id));
+      box.appendChild(b);
+    }
+  }
+  el('hud-car').textContent = carLabel(state.spec);
+}
+
+function renderChoices(
+  containerIds: string[],
+  items: { id: string; label: string; title?: string }[],
+  activeId: string,
+  onPick: (id: string) => void,
+): void {
+  for (const id of containerIds) {
+    const box = el(id);
+    box.innerHTML = '';
+    for (const it of items) {
+      const b = document.createElement('button');
+      b.className = 'chip' + (it.id === activeId ? ' active' : '');
+      b.textContent = it.label;
+      if (it.title) b.title = it.title;
+      b.addEventListener('click', () => onPick(it.id));
       box.appendChild(b);
     }
   }
 }
 
-function renderQualityLists(): void {
-  for (const box of [el('quality-start'), el('menu-quality')]) {
+function renderTimeList(): void {
+  renderChoices(
+    ['time-start', 'time-menu'],
+    TIMES.map((t) => ({ id: t.id, label: t.label })),
+    state.settings.time,
+    (id) => {
+      state.settings.time = id as TimeId;
+      saveSettings();
+      renderTimeList();
+      applyEnvironment();
+    },
+  );
+}
+
+function renderWeatherList(): void {
+  renderChoices(
+    ['weather-start', 'weather-menu'],
+    WEATHERS.map((w) => ({ id: w.id, label: w.label, title: w.desc })),
+    state.settings.weather,
+    (id) => {
+      state.settings.weather = id as WeatherId;
+      saveSettings();
+      renderWeatherList();
+      applyEnvironment();
+    },
+  );
+  el('weather-desc').textContent = getWeather(state.settings.weather).desc;
+}
+
+function renderImageryList(): void {
+  renderChoices(
+    ['imagery-start', 'imagery-menu'],
+    IMAGERY.map((i) => ({ id: i.id, label: i.label })),
+    state.settings.imagery,
+    (id) => {
+      state.settings.imagery = id as ImageryId;
+      saveSettings();
+      applyImagery();
+    },
+  );
+}
+
+function renderQualityList(): void {
+  for (const boxId of ['quality-start', 'menu-quality']) {
+    const box = el(boxId);
     box.innerHTML = '';
     (Object.keys(QUALITY) as Quality[]).forEach((q) => {
       const b = document.createElement('button');
@@ -144,6 +383,68 @@ function renderQualityLists(): void {
       box.appendChild(b);
     });
   }
+}
+
+function renderCalib(): void {
+  for (const boxId of ['calib-start', 'calib-menu']) {
+    const box = el(boxId);
+    box.innerHTML = '';
+    for (const d of CALIB_DEFS) {
+      const item = document.createElement('div');
+      item.className = 'calib-item';
+      const head = document.createElement('div');
+      head.className = 'calib-head';
+      const label = document.createElement('span');
+      label.textContent = d.label;
+      const val = document.createElement('strong');
+      val.textContent = d.fmt(state.settings.calib[d.key]);
+      head.append(label, val);
+      const range = document.createElement('input');
+      range.type = 'range';
+      range.min = String(d.min);
+      range.max = String(d.max);
+      range.step = String(d.step);
+      range.value = String(state.settings.calib[d.key]);
+      range.title = d.desc;
+      range.addEventListener('input', () => {
+        state.settings.calib[d.key] = Number(range.value);
+        val.textContent = d.fmt(state.settings.calib[d.key]);
+        saveSettings();
+        // Diğer kutudaki aynı kaydırıcıyı da eşitle
+        syncCalibValue(d.key, Number(range.value), d.fmt);
+      });
+      item.append(head, range);
+      box.appendChild(item);
+    }
+    const note = document.createElement('p');
+    note.className = 'calib-note';
+    note.textContent =
+      'Klavye ipucu: A/D tuşuna kısa basmak artık küçük bir dönüş yapar. Dönüş yardımı %100 yaparsan araç şeridinde çok daha sakin kalır; %0 yaparsan tamamen ham fizik olur.';
+    box.appendChild(note);
+  }
+}
+
+function syncCalibValue(key: keyof Calib, value: number, fmt: (v: number) => string): void {
+  for (const boxId of ['calib-start', 'calib-menu']) {
+    const box = el(boxId);
+    for (const item of Array.from(box.querySelectorAll<HTMLElement>('.calib-item'))) {
+      const label = item.querySelector('.calib-head span')?.textContent ?? '';
+      const def = CALIB_DEFS.find((d) => d.label === label);
+      if (def && def.key === key) {
+        const range = item.querySelector<HTMLInputElement>('input[type="range"]');
+        const strong = item.querySelector<HTMLElement>('.calib-head strong');
+        if (range && range !== document.activeElement) range.value = String(value);
+        if (strong) strong.textContent = fmt(value);
+      }
+    }
+  }
+}
+
+function resetCalib(): void {
+  state.settings.calib = { ...DEFAULT_CALIB };
+  saveSettings();
+  renderCalib();
+  toast('Direksiyon kalibrasyonu varsayılana döndü', 'ok');
 }
 
 function renderPresets(): void {
@@ -166,7 +467,7 @@ function selectLocation(loc: GameLocation): void {
   state.location = { ...loc };
   updateSelectedLabel();
   renderPresets();
-  applyTime();
+  applyEnvironment();
 }
 
 async function searchLocation(): Promise<void> {
@@ -224,13 +525,13 @@ function useMyLocation(): void {
 
 function initViewer(): void {
   try {
-    const provider = new Cesium.UrlTemplateImageryProvider({
-      url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+    const sat = new Cesium.UrlTemplateImageryProvider({
+      url: 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
       maximumLevel: 19,
-      credit: '© OpenStreetMap katkıcıları',
+      credit: 'Uydu görüntüsü © Esri, Maxar, Earthstar Geographics',
     });
     const viewer = new Cesium.Viewer('cesium', {
-      baseLayer: new Cesium.ImageryLayer(provider),
+      baseLayer: new Cesium.ImageryLayer(sat),
       baseLayerPicker: false,
       geocoder: false,
       homeButton: false,
@@ -245,14 +546,31 @@ function initViewer(): void {
       shouldAnimate: false,
       requestRenderMode: false,
     });
+    const labels = viewer.imageryLayers.addImageryProvider(
+      new Cesium.UrlTemplateImageryProvider({
+        url: 'https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+        maximumLevel: 19,
+        credit: 'Etiketler © Esri',
+      }),
+    );
+    const osm = viewer.imageryLayers.addImageryProvider(
+      new Cesium.UrlTemplateImageryProvider({
+        url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        maximumLevel: 19,
+        credit: '© OpenStreetMap katkıcıları',
+      }),
+    );
+    state.layers = { sat: viewer.imageryLayers.get(0), labels, osm };
+
     viewer.clock.currentTime = Cesium.JulianDate.fromIso8601('2026-06-21T10:00:00Z');
-    viewer.scene.globe.enableLighting = false;
+    viewer.scene.globe.enableLighting = true;
     viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString('#16202b');
     if (viewer.scene.skyAtmosphere) viewer.scene.skyAtmosphere.show = true;
     viewer.scene.fog.enabled = true;
 
     state.viewer = viewer;
     state.city = new CityManager(viewer);
+    state.rain = new RainOverlay();
     state.input = new InputManager({
       onShiftUp: () => {
         state.pendingUp++;
@@ -274,6 +592,8 @@ function initViewer(): void {
       onReset: resetCar,
       onHelp: toggleHelp,
       onMenu: onMenuKey,
+      onTimeNext: () => cycleTime(1),
+      onWeatherNext: () => cycleWeather(1),
     });
     window.addEventListener('gamepadconnected', (e) => {
       toast('Kontrolcü bağlandı: ' + e.gamepad.id, 'ok');
@@ -294,39 +614,82 @@ function applyQuality(q: Quality, reload: boolean): void {
     v.scene.postProcessStages.fxaa.enabled = info.fxaa;
     v.shadows = info.shadows;
     v.scene.globe.maximumScreenSpaceError = info.sse;
+    const bloom = v.scene.postProcessStages.bloom;
+    bloom.enabled = info.bloom;
+    if (info.bloom) {
+      bloom.uniforms.glowOnly = false;
+      bloom.uniforms.contrast = 128;
+      bloom.uniforms.brightness = -0.25;
+      bloom.uniforms.delta = 1;
+      bloom.uniforms.sigma = 2.2;
+      bloom.uniforms.stepSize = 1;
+    }
   }
-  renderQualityLists();
+  renderQualityList();
   if (reload && state.running && state.car) void loadCity(state.car.lon, state.car.lat, false);
 }
 
-function renderTimeLists(): void {
-  for (const box of [el('time-start'), el('menu-time')]) {
-    box.innerHTML = '';
-    (Object.keys(TIME_NAMES) as TimeOfDay[]).forEach((t) => {
-      const b = document.createElement('button');
-      b.className = 'quality-btn' + (t === state.settings.time ? ' active' : '');
-      b.textContent = TIME_NAMES[t];
-      b.addEventListener('click', () => {
-        state.settings.time = t;
-        saveSettings();
-        renderTimeLists();
-        applyTime();
-      });
-      box.appendChild(b);
-    });
+function applyImagery(): void {
+  const l = state.layers;
+  if (l) {
+    const mode = state.settings.imagery;
+    l.sat.show = mode !== 'map';
+    l.labels.show = mode === 'hybrid';
+    l.osm.show = mode === 'map';
   }
+  renderImageryList();
+  applyEnvironment();
 }
 
-/** Güneşi seçili konumun yerel saatine göre ayarlar (gündüz ya da gün batımı). */
-function applyTime(): void {
+const TINT = () => el('weather-tint');
+
+/** Saat + hava durumunu güneşe, gökyüzüne, sise ve yağmura uygular. */
+function applyEnvironment(): void {
   const v = state.viewer;
-  if (!v) return;
-  const localHour = state.settings.time === 'sunset' ? 17.5 : 11.5;
-  const utcHour = (((localHour - state.location.lon / 15) % 24) + 24) % 24;
-  const ms = Date.UTC(2026, 5, 21) + Math.round(utcHour * 3600 * 1000);
-  v.clock.currentTime = Cesium.JulianDate.fromDate(new Date(ms));
-  v.clock.shouldAnimate = false;
-  v.scene.globe.enableLighting = true;
+  const t = TIMES.find((x) => x.id === state.settings.time) ?? TIMES[2];
+  const w = getWeather(state.settings.weather);
+  if (v) {
+    const utcHour = (((t.hour - state.location.lon / 15) % 24) + 24) % 24;
+    const ms = Date.UTC(2026, 5, 21) + Math.round(utcHour * 3600 * 1000);
+    v.clock.currentTime = Cesium.JulianDate.fromDate(new Date(ms));
+    v.clock.shouldAnimate = false;
+    const scene = v.scene;
+    scene.globe.enableLighting = true;
+    scene.globe.atmosphereLightIntensity = Math.max(2.5, 10 * w.light);
+    scene.fog.enabled = true;
+    scene.fog.density = w.fog * (t.night ? 1.6 : 1);
+    scene.fog.minimumBrightness = t.night ? 0.04 : 0.35 * w.light;
+    if (scene.skyAtmosphere) {
+      scene.skyAtmosphere.show = true;
+      scene.skyAtmosphere.hueShift = w.hue;
+      scene.skyAtmosphere.saturationShift = w.rain > 0.5 ? -0.35 : w.id === 'fog' ? -0.3 : 0;
+      scene.skyAtmosphere.brightnessShift = w.rain > 0.5 ? -0.12 : 0;
+    }
+  }
+  state.rain?.setIntensity(t.night ? w.rain * 0.85 : w.rain);
+  const tint = TINT();
+  tint.className = w.id === 'rain' || w.id === 'afterrain' ? 'wet' : w.id === 'fog' ? 'fog' : '';
+  el('hud-env').textContent = `${t.label} • ${w.label} • ${IMAGERY.find((i) => i.id === state.settings.imagery)?.label ?? ''}`;
+}
+
+function cycleTime(dir: number): void {
+  const i = TIMES.findIndex((t) => t.id === state.settings.time);
+  const next = TIMES[(i + dir + TIMES.length) % TIMES.length];
+  state.settings.time = next.id;
+  saveSettings();
+  renderTimeList();
+  applyEnvironment();
+  if (state.running) toast('Saat: ' + next.label);
+}
+
+function cycleWeather(dir: number): void {
+  const i = WEATHERS.findIndex((w) => w.id === state.settings.weather);
+  const next = WEATHERS[(i + dir + WEATHERS.length) % WEATHERS.length];
+  state.settings.weather = next.id;
+  saveSettings();
+  renderWeatherList();
+  applyEnvironment();
+  if (state.running) toast('Hava: ' + next.label + ' — ' + next.desc);
 }
 
 /* --------------------------------------------------------------- oyun akışı */
@@ -345,6 +708,7 @@ function createCarEntity(spec: CarSpec): void {
     },
   });
   updateEntity();
+  el('hud-car').textContent = carLabel(spec);
 }
 
 function updateEntity(): void {
@@ -358,15 +722,28 @@ function updateEntity(): void {
 }
 
 function setCar(id: string): void {
+  if (!CARS.some((c) => c.id === id)) return;
   state.settings.carId = id;
   saveSettings();
-  state.spec = getCar(id);
-  renderCarLists();
-  el('hud-car').textContent = state.spec.name;
+  state.spec = specFor(id);
+  renderCarUI();
   if (state.running && state.viewer) {
     createCarEntity(state.spec);
     resetCar();
+    toast('Araç: ' + carLabel(state.spec), 'ok');
   }
+}
+
+/** Sürüş sırasında boya değiştirir; araç konumu korunur. */
+function setPaint(paintId: string): void {
+  if (!PAINTS.some((p) => p.id === paintId)) return;
+  const base = getCar(state.settings.carId);
+  if (paintId === base.paintId) delete state.settings.paints[state.settings.carId];
+  else state.settings.paints[state.settings.carId] = paintId;
+  saveSettings();
+  state.spec = specFor(state.settings.carId);
+  renderCarUI();
+  if (state.running && state.viewer) createCarEntity(state.spec);
 }
 
 function toggleAuto(): void {
@@ -419,6 +796,7 @@ function setPaused(p: boolean): void {
   el('menu').classList.toggle('hidden', !p);
   if (p) state.helpOpen = false;
   if (p) el('help').classList.add('hidden');
+  if (p) renderCarUI();
 }
 
 function onMenuKey(): void {
@@ -445,13 +823,14 @@ function backToStart(): void {
   state.car = null;
   updateSelectedLabel();
   renderPresets();
+  renderCarUI();
 }
 
 async function startGame(): Promise<void> {
   const v = state.viewer;
   if (!v) return;
   const loc = state.location;
-  state.spec = getCar(state.settings.carId);
+  state.spec = specFor(state.settings.carId);
   state.car = createCarState(loc.lon, loc.lat, 0, true);
   state.car.gear = 1;
   state.car.rpm = state.spec.idleRpm;
@@ -468,10 +847,10 @@ async function startGame(): Promise<void> {
   el('menu').classList.add('hidden');
   el('help').classList.add('hidden');
   el('hud').classList.remove('hidden');
-  el('hud-car').textContent = state.spec.name;
+  el('hud-car').textContent = carLabel(state.spec);
   el('hud-place').textContent = loc.label;
   setStatus('OpenStreetMap verileri yükleniyor…');
-  applyTime();
+  applyEnvironment();
 
   state.city?.clear();
   createCarEntity(state.spec);
@@ -479,11 +858,34 @@ async function startGame(): Promise<void> {
   await loadCity(loc.lon, loc.lat, true);
 }
 
+function citySummary(res: {
+  buildingCount: number;
+  roadCount: number;
+  bridgeCount: number;
+  busStopCount: number;
+  parkingCount: number;
+  waterCount: number;
+  parkCount: number;
+  treeCount: number;
+}): string {
+  const parts = [
+    `${res.buildingCount} bina`,
+    `${res.roadCount} yol`,
+    res.bridgeCount ? `${res.bridgeCount} köprü` : '',
+    res.busStopCount ? `${res.busStopCount} durak` : '',
+    res.parkingCount ? `${res.parkingCount} otopark` : '',
+    res.waterCount ? `${res.waterCount} su alanı` : '',
+    res.parkCount ? `${res.parkCount} park` : '',
+    res.treeCount ? `${res.treeCount} ağaç` : '',
+  ].filter(Boolean);
+  return parts.join(' • ');
+}
+
 async function loadCity(lon: number, lat: number, snap: boolean): Promise<void> {
   const city = state.city;
   if (!city) return;
   const q = QUALITY[state.settings.quality];
-  if (snap) toast('OpenStreetMap verileri yükleniyor…', 'info', true);
+  if (snap) toast('Harita, binalar, köprüler ve duraklar yükleniyor…', 'info', true);
   try {
     const res = await city.loadAround(lon, lat, q.radius, q.maxBuildings);
     if (res.stale) return;
@@ -501,8 +903,8 @@ async function loadCity(lon: number, lat: number, snap: boolean): Promise<void> 
       updateEntity();
       updateCamera(state.viewer!, 0, state.car);
     }
-    setStatus(`${res.buildingCount} bina • ${res.roadCount} yol`);
-    if (snap) toast(`Hazır: ${res.buildingCount} bina, ${res.roadCount} yol`, 'ok');
+    setStatus(citySummary(res));
+    if (snap) toast('Hazır: ' + citySummary(res), 'ok');
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     setStatus('OSM verisi yok — harita üzerinden sürebilirsin');
@@ -523,7 +925,7 @@ function maybeStream(): void {
     void city
       .loadAround(car.lon, car.lat, q.radius, q.maxBuildings)
       .then((res) => {
-        if (!res.stale) setStatus(`${res.buildingCount} bina • ${res.roadCount} yol`);
+        if (!res.stale) setStatus(citySummary(res));
       })
       .catch(() => setStatus('Yeni bölge yüklenemedi — biraz sonra tekrar denenecek'));
   }
@@ -596,6 +998,22 @@ function updateHUD(car: CarState, spec: CarSpec): void {
 
 /* --------------------------------------------------------------- oyun döngüsü */
 
+function makeCarInput(raw: DriveInput): CarInput {
+  const w = getWeather(state.settings.weather);
+  const c = state.settings.calib;
+  return {
+    throttle: raw.throttle,
+    brake: raw.brake,
+    steer: raw.steer,
+    handbrake: raw.handbrake,
+    gripScale: w.grip,
+    steerRate: c.steerRate,
+    steerReturn: c.steerReturn,
+    assist: c.assist,
+    speedSens: c.speedSens,
+  };
+}
+
 function loop(now: number): void {
   requestAnimationFrame(loop);
   const v = state.viewer;
@@ -618,7 +1036,7 @@ function loop(now: number): void {
   if (!state.running || state.paused || state.helpOpen || !state.input) return;
 
   const spec = state.spec;
-  const inp = state.input.sample();
+  const inp = makeCarInput(state.input.sample());
   const up = state.pendingUp > 0;
   const down = state.pendingDown > 0;
   state.pendingUp = 0;
@@ -662,26 +1080,33 @@ function bindEvents(): void {
     toast('Kamera mesafesi: ' + DIST_NAMES[state.camDist]);
   });
   el('btn-mode').addEventListener('click', toggleAuto);
+  el('btn-time').addEventListener('click', () => cycleTime(1));
+  el('btn-weather').addEventListener('click', () => cycleWeather(1));
   el('newloc-btn').addEventListener('click', backToStart);
   el('loc-search').addEventListener('click', () => void searchLocation());
   el('loc-input').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') void searchLocation();
   });
   el('geo-btn').addEventListener('click', useMyLocation);
+  el('calib-reset-start').addEventListener('click', resetCalib);
+  el('calib-reset-menu').addEventListener('click', resetCalib);
 }
 
 function boot(): void {
   loadSettings();
-  state.spec = getCar(state.settings.carId);
+  state.spec = specFor(state.settings.carId);
   initViewer();
-  renderCarLists();
-  renderQualityLists();
-  renderTimeLists();
+  renderCarUI();
+  renderQualityList();
+  renderTimeList();
+  renderWeatherList();
+  renderImageryList();
+  renderCalib();
   renderPresets();
   updateSelectedLabel();
   bindEvents();
   applyQuality(state.settings.quality, false);
-  applyTime();
+  applyImagery();
   (window as unknown as { __citydrive: typeof state }).__citydrive = state;
   requestAnimationFrame(loop);
 }
